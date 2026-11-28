@@ -1,0 +1,16 @@
+# Local configuration
+infra/.env
+
+# Java / Maven
+backend/target/
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+

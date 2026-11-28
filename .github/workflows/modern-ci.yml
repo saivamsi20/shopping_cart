@@ -1,0 +1,75 @@
+name: Modern application checks
+
+on:
+  pull_request:
+    paths:
+      - "modern/**"
+      - ".github/workflows/modern-ci.yml"
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "modern/**"
+      - ".github/workflows/modern-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend build and tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.7-alpine3.23
+        env:
+          POSTGRES_DB: shopping_cart_test
+          POSTGRES_USER: shopping_cart_test
+          POSTGRES_PASSWORD: test-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U shopping_cart_test -d shopping_cart_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/shopping_cart_test
+      SPRING_DATASOURCE_USERNAME: shopping_cart_test
+      SPRING_DATASOURCE_PASSWORD: test-only-password
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "27"
+          cache: maven
+      - name: Build and test backend
+        working-directory: modern/backend
+        run: sh ./mvnw --batch-mode --no-transfer-progress clean verify
+
+  frontend:
+    name: Frontend lint and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24"
+      - name: Install frontend dependencies
+        working-directory: modern/frontend
+        run: npm install --no-audit --no-fund
+      - name: Check frontend
+        working-directory: modern/frontend
+        run: npm run check
+
+  compose-config:
+    name: Validate local PostgreSQL configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Validate Compose configuration
+        run: docker compose --env-file modern/infra/.env.example -f modern/infra/compose.yaml config --quiet
+

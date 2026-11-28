@@ -1,0 +1,109 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+properties_file="$script_dir/.mvn/wrapper/maven-wrapper.properties"
+distribution_url=$(sed -n 's/^distributionUrl=//p' "$properties_file" | tr -d '\r')
+
+if [ -z "$distribution_url" ]; then
+  printf '%s\n' "Unable to read distributionUrl from $properties_file" >&2
+  exit 1
+fi
+case "$distribution_url" in
+  https://*) ;;
+  *) printf '%s\n' "Maven distribution URL must use HTTPS" >&2; exit 1 ;;
+esac
+
+if [ -n "${JAVA_HOME-}" ]; then
+  java_executable="$JAVA_HOME/bin/java"
+else
+  java_executable=$(command -v java 2>/dev/null || true)
+fi
+if [ -z "$java_executable" ] || [ ! -x "$java_executable" ]; then
+  printf '%s\n' "A JDK is required to run Maven. Install JDK 27 and set JAVA_HOME or PATH." >&2
+  exit 1
+fi
+
+archive_name=${distribution_url##*/}
+distribution_name=${archive_name%-bin.zip}
+maven_user_home=${MAVEN_USER_HOME:-"$HOME/.m2"}
+distribution_root="$maven_user_home/wrapper/dists"
+maven_home="$distribution_root/$distribution_name"
+maven_executable="$maven_home/bin/mvn"
+
+if [ ! -x "$maven_executable" ]; then
+  mkdir -p "$distribution_root"
+  lock_dir="$maven_home.lock"
+  lock_owned=false
+  attempts=0
+  while [ "$lock_owned" = false ]; do
+    if mkdir "$lock_dir" 2>/dev/null; then
+      lock_owned=true
+    elif [ -x "$maven_executable" ]; then
+      break
+    else
+      attempts=$((attempts + 1))
+      if [ "$attempts" -ge 120 ]; then
+        printf '%s\n' "Timed out waiting for Maven installation at $maven_home" >&2
+        exit 1
+      fi
+      sleep 1
+    fi
+  done
+
+  if [ "$lock_owned" = true ] && [ ! -x "$maven_executable" ]; then
+    temp_dir=$(mktemp -d "$distribution_root/.maven-wrapper.XXXXXX")
+    cleanup() {
+      rm -rf "$temp_dir"
+      rmdir "$lock_dir" 2>/dev/null || true
+    }
+    trap cleanup EXIT HUP INT TERM
+
+    if command -v unzip >/dev/null 2>&1; then
+      download_url=$distribution_url
+      archive_path="$temp_dir/$archive_name"
+      if command -v curl >/dev/null 2>&1; then
+        curl --fail --location --silent --show-error "$download_url" --output "$archive_path"
+      elif command -v wget >/dev/null 2>&1; then
+        wget --quiet "$download_url" --output-document="$archive_path"
+      else
+        printf '%s\n' "Install curl or wget to download Maven." >&2
+        exit 1
+      fi
+      unzip -q "$archive_path" -d "$temp_dir"
+    else
+      download_url=${distribution_url%.zip}.tar.gz
+      archive_path="$temp_dir/${download_url##*/}"
+      if command -v curl >/dev/null 2>&1; then
+        curl --fail --location --silent --show-error "$download_url" --output "$archive_path"
+      elif command -v wget >/dev/null 2>&1; then
+        wget --quiet "$download_url" --output-document="$archive_path"
+      else
+        printf '%s\n' "Install curl or wget to download Maven." >&2
+        exit 1
+      fi
+      tar -xzf "$archive_path" -C "$temp_dir"
+    fi
+
+    extracted_home="$temp_dir/$distribution_name"
+    if [ ! -x "$extracted_home/bin/mvn" ]; then
+      printf '%s\n' "The downloaded archive did not contain the expected Maven executable." >&2
+      exit 1
+    fi
+    if [ -e "$maven_home" ]; then
+      printf '%s\n' "An incomplete Maven cache exists at $maven_home; remove that directory and retry." >&2
+      exit 1
+    fi
+    mv "$extracted_home" "$maven_home"
+    trap - EXIT HUP INT TERM
+    cleanup
+  fi
+fi
+
+if [ ! -x "$maven_executable" ]; then
+  printf '%s\n' "Maven could not be installed at $maven_home" >&2
+  exit 1
+fi
+
+exec "$maven_executable" "$@"
+
