@@ -12,6 +12,7 @@ public record ProductDetailResponse(
     String brand,
     BigDecimal price,
     String currency,
+    boolean inStock,
     CategorySummaryResponse category,
     List<ProductAttributeResponse> attributes,
     List<ProductImageResponse> images) {}

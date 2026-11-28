@@ -12,6 +12,7 @@ import com.example.shoppingcart.catalog.api.ProductDetailResponse;
 import com.example.shoppingcart.catalog.api.ProductImageResponse;
 import com.example.shoppingcart.catalog.api.ProductSummaryResponse;
 import com.example.shoppingcart.catalog.api.ProductUpsertRequest;
+import com.example.shoppingcart.inventory.InventoryService;
 import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Comparator;
@@ -41,16 +42,19 @@ public class CatalogService {
   private final CategoryRepository categoryRepository;
   private final ProductAttributeRepository attributeRepository;
   private final ProductImageRepository imageRepository;
+  private final InventoryService inventoryService;
 
   public CatalogService(
       ProductRepository productRepository,
       CategoryRepository categoryRepository,
       ProductAttributeRepository attributeRepository,
-      ProductImageRepository imageRepository) {
+      ProductImageRepository imageRepository,
+      InventoryService inventoryService) {
     this.productRepository = productRepository;
     this.categoryRepository = categoryRepository;
     this.attributeRepository = attributeRepository;
     this.imageRepository = imageRepository;
+    this.inventoryService = inventoryService;
   }
 
   @Transactional(readOnly = true)
@@ -75,8 +79,11 @@ public class CatalogService {
     List<ProductEntity> rows = products.getContent();
     Map<UUID, CategoryEntity> categories = categoriesFor(rows);
     Map<UUID, List<ProductImageResponse>> images = imagesFor(rows);
+    Map<UUID, Boolean> stock =
+        inventoryService.inStockFor(rows.stream().map(ProductEntity::getId).toList());
 
-    return PageResponse.from(products.map(product -> toSummary(product, categories, images)));
+    return PageResponse.from(
+        products.map(product -> toSummary(product, categories, images, stock)));
   }
 
   @Transactional(readOnly = true)
@@ -95,6 +102,7 @@ public class CatalogService {
         product.getBrand(),
         product.getPrice(),
         product.getCurrency(),
+        inventoryService.inStockFor(List.of(productId)).getOrDefault(productId, false),
         toCategorySummary(categoryFor(product)),
         attributeRepository.findAllByProduct_IdOrderByAttributeNameAsc(productId).stream()
             .map(CatalogService::toAttributeResponse)
@@ -107,6 +115,75 @@ public class CatalogService {
     return categoryRepository.findAllByActiveTrueOrderByNameAsc().stream()
         .map(CatalogService::toCategorySummary)
         .toList();
+  }
+
+  @Transactional(readOnly = true)
+  public CartProductSnapshot getCartProduct(UUID productId) {
+    CartProductSnapshot product = cartProducts(List.of(productId)).get(productId);
+    if (product == null) {
+      throw new CatalogNotFoundException();
+    }
+    return product;
+  }
+
+  @Transactional(readOnly = true)
+  public Map<UUID, CartProductSnapshot> cartProducts(Collection<UUID> productIds) {
+    if (productIds.isEmpty()) {
+      return Map.of();
+    }
+    List<ProductEntity> products = productRepository.findAllById(Set.copyOf(productIds));
+    Map<UUID, CategoryEntity> categories = categoriesFor(products);
+    return products.stream()
+        .collect(
+            Collectors.toUnmodifiableMap(
+                ProductEntity::getId,
+                product -> {
+                  CategoryEntity category =
+                      product.getCategory() == null
+                          ? null
+                          : categories.get(product.getCategory().getId());
+                  boolean availableForSale =
+                      product.getStatus() == ProductStatus.ACTIVE
+                          && (product.getCategory() == null
+                              || category != null && category.isActive());
+                  return new CartProductSnapshot(
+                      product.getId(),
+                      product.getSlug(),
+                      product.getName(),
+                      product.getPrice(),
+                      product.getCurrency(),
+                      availableForSale);
+                }));
+  }
+
+  @Transactional(readOnly = true)
+  public Map<UUID, CheckoutProductSnapshot> checkoutProducts(Collection<UUID> productIds) {
+    if (productIds.isEmpty()) {
+      return Map.of();
+    }
+    List<ProductEntity> products = productRepository.findAllById(Set.copyOf(productIds));
+    Map<UUID, CategoryEntity> categories = categoriesFor(products);
+    return products.stream()
+        .collect(
+            Collectors.toUnmodifiableMap(
+                ProductEntity::getId,
+                product -> {
+                  CategoryEntity category =
+                      product.getCategory() == null
+                          ? null
+                          : categories.get(product.getCategory().getId());
+                  boolean availableForSale =
+                      product.getStatus() == ProductStatus.ACTIVE
+                          && (product.getCategory() == null
+                              || category != null && category.isActive());
+                  return new CheckoutProductSnapshot(
+                      product.getId(),
+                      product.getSku(),
+                      product.getName(),
+                      product.getPrice(),
+                      product.getCurrency(),
+                      availableForSale);
+                }));
   }
 
   @Transactional(readOnly = true)
@@ -172,6 +249,7 @@ public class CatalogService {
             request.status());
     try {
       productRepository.saveAndFlush(product);
+      inventoryService.initializeProduct(product.getId());
       saveAttributes(product, attributes);
       return toAdminProduct(
           product,
@@ -498,7 +576,8 @@ public class CatalogService {
   private ProductSummaryResponse toSummary(
       ProductEntity product,
       Map<UUID, CategoryEntity> categories,
-      Map<UUID, List<ProductImageResponse>> images) {
+      Map<UUID, List<ProductImageResponse>> images,
+      Map<UUID, Boolean> stock) {
     CategoryEntity category =
         product.getCategory() == null ? null : categories.get(product.getCategory().getId());
     return new ProductSummaryResponse(
@@ -508,6 +587,7 @@ public class CatalogService {
         product.getBrand(),
         product.getPrice(),
         product.getCurrency(),
+        stock.getOrDefault(product.getId(), false),
         toCategorySummary(category),
         images.getOrDefault(product.getId(), List.of()));
   }

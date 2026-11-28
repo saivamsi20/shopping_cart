@@ -78,8 +78,8 @@ products are hidden; archive operations retain product records and references.
 
 Administrators can manage categories and products under `/api/admin/**`.
 These routes require the `ADMIN` role on the server and normal CSRF protection.
-Product requests use DTOs. Inventory counts, cart, and checkout behavior are
-deferred to later phases.
+Product requests use DTOs. Inventory, cart, checkout, and order behavior are
+implemented in later phases.
 
 Product images are uploaded only by administrators. The API accepts JPEG, PNG,
 and WebP files up to 5 MB, checks file signatures, generates storage keys, and
@@ -94,8 +94,86 @@ uploaded.
 
 The Vite UI provides a responsive product list and product detail view with
 search, category/brand/attribute filters, sorting, pagination, loading/error
-states, and an image fallback. Cart, checkout, and admin screens remain later
-work.
+states, and an image fallback. Customer cart screens, checkout, and admin screens
+remain later work.
+
+## Phase 5 inventory
+
+New products receive an inventory row with zero stock. Existing products are
+backfilled by Flyway migration V3. Administrators can read or set stock through
+`GET` and `PUT /api/admin/products/{productId}/inventory`; these routes require
+the `ADMIN` role, and updates require a CSRF token. Stock cannot be reduced
+below already reserved units. Public product list and detail responses expose
+an `inStock` flag, not the exact quantity, and the catalog UI displays that
+status.
+
+The inventory module provides an internal reservation service for checkout to
+use in a later phase. A reservation is atomic across all its product lines,
+uses database row locks in product ID order, and lasts 15 minutes by default.
+Call `release` after a failed checkout/payment and `consume` after a successful
+payment. A background cleanup releases expired reservations every 30 seconds
+by default. Configure `INVENTORY_RESERVATION_TTL` and
+`INVENTORY_RESERVATION_CLEANUP_INTERVAL` to change those defaults. Checkout
+endpoints and payment handling are not part of this phase.
+
+## Phase 6 persistent cart
+
+Authenticated customers can retrieve their cart at `GET /api/cart`, add items
+with `POST /api/cart/items`, set a line quantity with
+`PUT /api/cart/items/{productId}`, and remove a line with
+`DELETE /api/cart/items/{productId}`. The cart is tied to the signed-in account
+and persists in PostgreSQL. Add requests increase an existing line; update
+requests set its quantity. Quantities are limited to 1 through 999.
+
+The server obtains current product names and prices from the catalog, calculates
+line totals, and checks product availability and current unreserved stock when
+adding or changing quantities. Cart responses show current stock and indicate
+when a previously saved quantity is no longer available. A cart does not reserve
+stock; checkout validates and reserves stock again. All state-changing cart
+requests require the existing CSRF token. No card or payment data is part of the
+cart API.
+
+## Phase 7 checkout and orders
+
+Signed-in customers check out through `POST /api/checkout` with a shipping
+address and an `Idempotency-Key` header. Checkout reads product names, SKUs,
+prices, and currency from the server, requires one currency per order, and uses
+the current cart quantities. Shipping is recorded with a zero charge until a
+shipping-rate integration is approved. The API does not accept price, total,
+payment-card, or CVV fields.
+
+Each checkout reserves inventory and persists the order, item price snapshots,
+and payment outcome in one database transaction. Approved mock payments consume
+the reservation, mark the order `CONFIRMED`, and convert the cart. Declined mock
+payments release the reservation, mark the order `PAYMENT_FAILED`, and leave the
+cart available. Reusing the same idempotency key and shipping address returns
+the original order without processing another payment. To retry a failed order,
+send a new idempotency key. Reusing a key with a different shipping address
+returns a conflict.
+
+The configured `LOCAL_MOCK` payment provider is deterministic and makes no
+network calls. `PAYMENT_MOCK_OUTCOME` can be set to `SUCCESS` or `FAILURE` for
+local demonstrations; the default is `SUCCESS`. This is not a real payment
+integration, and the application never collects or stores card data. Order
+history and fulfillment management are available through the APIs; customer and
+admin browser screens remain part of Phase 10.
+
+## Phase 8 order history and fulfillment
+
+Customers can page through their own orders with `GET /api/orders` and read an
+order with `GET /api/orders/{orderId}`. Admins can list and filter orders and
+read order details under `/api/admin/orders`; server-side authorization and
+CSRF protection apply. Admin status updates use
+`PUT /api/admin/orders/{orderId}/status` and must follow
+`CONFIRMED` → `PROCESSING` → `SHIPPED` → `DELIVERED`. Each change updates the
+order timestamp and adds an actor and timestamp to its status history. Cancellation
+is not exposed until payment refund and inventory-return behavior is implemented.
+
+Order confirmation and shipment events are written to a transactional
+notification outbox in the same database transaction as the order change. The
+outbox prevents a committed order update from losing its notification event;
+Phase 9 adds email delivery, retries, and failure reporting. Delivery does not
+run inside the order transaction.
 
 ## Requirements
 
@@ -157,7 +235,10 @@ The Maven wrapper is also available as `modern/backend/mvnw.cmd` on Windows and
 
 Backend tests connect to PostgreSQL, so keep the local Compose database running
 and set the datasource variables in the same shell before running the Maven
-verification goal. CI starts an isolated PostgreSQL service for the backend job.
+verification goal. When using the local development database, also set
+`SPRING_PROFILES_ACTIVE=dev` so Flyway can resolve the development catalog seed
+migration recorded in that database. CI starts an isolated PostgreSQL service
+for the backend job.
 
 The CI workflow runs the Maven verification, frontend checks, and Compose
 configuration validation. Commit the generated npm lockfile when package
@@ -166,9 +247,10 @@ reproducible dependency resolution.
 
 ## Scope and safety
 
-The API does not yet implement cart, checkout, order, inventory, or
-notification flows. Identity, catalog, and server-side admin authorization are
-in place. The application does not collect or store payment card data.
+The API implements identity, catalog, inventory, persistent carts, checkout
+with a local mock payment provider, and order history/fulfillment APIs. Email
+notifications and customer/admin browser screens are still planned phases. The
+application does not collect or store payment card data.
 PostgreSQL is the only database configured for the new application. Never
 commit `infra/.env`; `.env.example` contains placeholders only.
 

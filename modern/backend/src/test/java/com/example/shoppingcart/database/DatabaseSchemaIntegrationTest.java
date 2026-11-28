@@ -26,6 +26,7 @@ class DatabaseSchemaIntegrationTest {
           "product_attributes",
           "product_images",
           "inventory",
+          "inventory_reservations",
           "carts",
           "cart_items",
           "orders",
@@ -47,7 +48,7 @@ class DatabaseSchemaIntegrationTest {
     assertEquals(
         1,
         jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '2' AND success",
+            "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success",
             Integer.class));
     List<String> catalogIndexes =
         jdbcTemplate.queryForList(
@@ -57,7 +58,8 @@ class DatabaseSchemaIntegrationTest {
             List.of(
                 "products_status_name_idx",
                 "products_status_price_idx",
-                "products_status_created_idx")));
+                "products_status_created_idx",
+                "inventory_reservations_expiry_idx")));
   }
 
   @Test

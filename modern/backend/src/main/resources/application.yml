@@ -25,6 +25,11 @@ app:
     allowed-origin: ${APP_CORS_ALLOWED_ORIGIN:http://localhost:5173}
   catalog:
     image-storage-path: ${PRODUCT_IMAGE_STORAGE_PATH:${user.home}/.shopping-cart/product-images}
+  inventory:
+    reservation-ttl: ${INVENTORY_RESERVATION_TTL:PT15M}
+    reservation-cleanup-interval: ${INVENTORY_RESERVATION_CLEANUP_INTERVAL:30000}
+  payment:
+    mock-outcome: ${PAYMENT_MOCK_OUTCOME:SUCCESS}
 
 server:
   port: ${SERVER_PORT:8080}

@@ -24,6 +24,7 @@ export type ProductSummary = {
   brand: string | null;
   price: number;
   currency: string;
+  inStock: boolean;
   category: CategorySummary | null;
   images: ProductImage[];
 };

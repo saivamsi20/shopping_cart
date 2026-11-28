@@ -1,6 +1,5 @@
 package com.example.shoppingcart.orders;
 
-import com.example.shoppingcart.catalog.ProductEntity;
 import com.example.shoppingcart.common.persistence.AuditedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -9,6 +8,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.util.UUID;
 
 @Entity
 @Table(name = "order_items")
@@ -17,9 +17,8 @@ public class OrderItemEntity extends AuditedEntity {
   @JoinColumn(name = "order_id", nullable = false)
   private OrderEntity order;
 
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "product_id")
-  private ProductEntity product;
+  @Column(name = "product_id", columnDefinition = "uuid")
+  private UUID productId;
 
   @Column(name = "product_name", nullable = false, length = 180)
   private String productName;
@@ -38,12 +37,29 @@ public class OrderItemEntity extends AuditedEntity {
 
   protected OrderItemEntity() {}
 
+  public OrderItemEntity(
+      OrderEntity order,
+      UUID productId,
+      String productName,
+      String sku,
+      int quantity,
+      BigDecimal unitPrice,
+      BigDecimal lineTotal) {
+    this.order = order;
+    this.productId = productId;
+    this.productName = productName;
+    this.sku = sku;
+    this.quantity = quantity;
+    this.unitPrice = unitPrice;
+    this.lineTotal = lineTotal;
+  }
+
   public OrderEntity getOrder() {
     return order;
   }
 
-  public ProductEntity getProduct() {
-    return product;
+  public UUID getProductId() {
+    return productId;
   }
 
   public String getProductName() {

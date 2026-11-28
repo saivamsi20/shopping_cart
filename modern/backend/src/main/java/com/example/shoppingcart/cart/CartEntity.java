@@ -24,11 +24,23 @@ public class CartEntity extends AuditedEntity {
 
   protected CartEntity() {}
 
+  public CartEntity(UserEntity user) {
+    this.user = user;
+    this.status = CartStatus.ACTIVE;
+  }
+
   public UserEntity getUser() {
     return user;
   }
 
   public CartStatus getStatus() {
     return status;
+  }
+
+  public void markConverted() {
+    if (status != CartStatus.ACTIVE) {
+      throw new IllegalStateException("Only an active cart can be converted.");
+    }
+    status = CartStatus.CONVERTED;
   }
 }

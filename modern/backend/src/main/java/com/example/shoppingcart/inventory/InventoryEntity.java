@@ -1,13 +1,8 @@
 package com.example.shoppingcart.inventory;
 
-import com.example.shoppingcart.catalog.ProductEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.MapsId;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -21,11 +16,6 @@ public class InventoryEntity {
   @Id
   @Column(name = "product_id", nullable = false, columnDefinition = "uuid")
   private UUID productId;
-
-  @MapsId
-  @OneToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "product_id", nullable = false)
-  private ProductEntity product;
 
   @Column(name = "quantity_on_hand", nullable = false)
   private int quantityOnHand;
@@ -48,12 +38,14 @@ public class InventoryEntity {
 
   protected InventoryEntity() {}
 
-  public UUID getProductId() {
-    return productId;
+  public InventoryEntity(UUID productId) {
+    this.productId = productId;
+    this.quantityOnHand = 0;
+    this.quantityReserved = 0;
   }
 
-  public ProductEntity getProduct() {
-    return product;
+  public UUID getProductId() {
+    return productId;
   }
 
   public int getQuantityOnHand() {
@@ -70,5 +62,39 @@ public class InventoryEntity {
 
   public Instant getUpdatedAt() {
     return updatedAt;
+  }
+
+  public int getAvailableQuantity() {
+    return quantityOnHand - quantityReserved;
+  }
+
+  public void setQuantityOnHand(int quantity) {
+    if (quantity < quantityReserved) {
+      throw new InventoryConflictException(
+          "On-hand quantity cannot be lower than the quantity already reserved.");
+    }
+    quantityOnHand = quantity;
+  }
+
+  public void reserve(int quantity) {
+    if (quantity <= 0 || quantity > getAvailableQuantity()) {
+      throw new InsufficientStockException();
+    }
+    quantityReserved = Math.addExact(quantityReserved, quantity);
+  }
+
+  public void releaseReservation(int quantity) {
+    if (quantity <= 0 || quantity > quantityReserved) {
+      throw new IllegalStateException("Reserved inventory is inconsistent.");
+    }
+    quantityReserved -= quantity;
+  }
+
+  public void consumeReservation(int quantity) {
+    if (quantity <= 0 || quantity > quantityReserved || quantity > quantityOnHand) {
+      throw new IllegalStateException("Reserved inventory is inconsistent.");
+    }
+    quantityReserved -= quantity;
+    quantityOnHand -= quantity;
   }
 }

@@ -11,6 +11,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.util.UUID;
 
 @Entity
 @Table(name = "orders")
@@ -25,6 +26,15 @@ public class OrderEntity extends AuditedEntity {
 
   @Column(name = "idempotency_key", nullable = false, length = 120)
   private String idempotencyKey;
+
+  @Column(name = "cart_id", columnDefinition = "uuid")
+  private UUID cartId;
+
+  @Column(name = "inventory_reservation_id", columnDefinition = "uuid")
+  private UUID inventoryReservationId;
+
+  @Column(name = "checkout_fingerprint", length = 64)
+  private String checkoutFingerprint;
 
   @Column(name = "currency", nullable = false, length = 3)
   private String currency;
@@ -61,6 +71,74 @@ public class OrderEntity extends AuditedEntity {
 
   protected OrderEntity() {}
 
+  public OrderEntity(
+      UserEntity user,
+      UUID cartId,
+      UUID inventoryReservationId,
+      String idempotencyKey,
+      String checkoutFingerprint,
+      String currency,
+      BigDecimal subtotal,
+      BigDecimal shippingAmount,
+      BigDecimal totalAmount,
+      String shippingRecipient,
+      String shippingAddressLine1,
+      String shippingAddressLine2,
+      String shippingCity,
+      String shippingRegion,
+      String shippingPostalCode,
+      String shippingCountryCode) {
+    this.user = user;
+    this.cartId = cartId;
+    this.inventoryReservationId = inventoryReservationId;
+    this.idempotencyKey = idempotencyKey;
+    this.checkoutFingerprint = checkoutFingerprint;
+    this.status = OrderStatus.PENDING_PAYMENT;
+    this.currency = currency;
+    this.subtotal = subtotal;
+    this.shippingAmount = shippingAmount;
+    this.totalAmount = totalAmount;
+    this.shippingRecipient = shippingRecipient;
+    this.shippingAddressLine1 = shippingAddressLine1;
+    this.shippingAddressLine2 = shippingAddressLine2;
+    this.shippingCity = shippingCity;
+    this.shippingRegion = shippingRegion;
+    this.shippingPostalCode = shippingPostalCode;
+    this.shippingCountryCode = shippingCountryCode;
+  }
+
+  public void markConfirmed() {
+    requirePendingPayment();
+    status = OrderStatus.CONFIRMED;
+  }
+
+  public void markPaymentFailed() {
+    requirePendingPayment();
+    status = OrderStatus.PAYMENT_FAILED;
+  }
+
+  public OrderStatus advanceTo(OrderStatus nextStatus) {
+    boolean allowed =
+        switch (status) {
+          case CONFIRMED -> nextStatus == OrderStatus.PROCESSING;
+          case PROCESSING -> nextStatus == OrderStatus.SHIPPED;
+          case SHIPPED -> nextStatus == OrderStatus.DELIVERED;
+          default -> false;
+        };
+    if (!allowed) {
+      throw new InvalidOrderTransitionException(status, nextStatus);
+    }
+    OrderStatus previousStatus = status;
+    status = nextStatus;
+    return previousStatus;
+  }
+
+  private void requirePendingPayment() {
+    if (status != OrderStatus.PENDING_PAYMENT) {
+      throw new IllegalStateException("Only a pending payment order can be completed.");
+    }
+  }
+
   public UserEntity getUser() {
     return user;
   }
@@ -73,7 +151,59 @@ public class OrderEntity extends AuditedEntity {
     return idempotencyKey;
   }
 
+  public UUID getCartId() {
+    return cartId;
+  }
+
+  public UUID getInventoryReservationId() {
+    return inventoryReservationId;
+  }
+
+  public String getCheckoutFingerprint() {
+    return checkoutFingerprint;
+  }
+
+  public String getCurrency() {
+    return currency;
+  }
+
+  public BigDecimal getSubtotal() {
+    return subtotal;
+  }
+
+  public BigDecimal getShippingAmount() {
+    return shippingAmount;
+  }
+
   public BigDecimal getTotalAmount() {
     return totalAmount;
+  }
+
+  public String getShippingRecipient() {
+    return shippingRecipient;
+  }
+
+  public String getShippingAddressLine1() {
+    return shippingAddressLine1;
+  }
+
+  public String getShippingAddressLine2() {
+    return shippingAddressLine2;
+  }
+
+  public String getShippingCity() {
+    return shippingCity;
+  }
+
+  public String getShippingRegion() {
+    return shippingRegion;
+  }
+
+  public String getShippingPostalCode() {
+    return shippingPostalCode;
+  }
+
+  public String getShippingCountryCode() {
+    return shippingCountryCode;
   }
 }

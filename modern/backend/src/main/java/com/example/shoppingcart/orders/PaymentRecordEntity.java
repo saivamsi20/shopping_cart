@@ -39,6 +39,38 @@ public class PaymentRecordEntity extends AuditedEntity {
 
   protected PaymentRecordEntity() {}
 
+  public PaymentRecordEntity(
+      OrderEntity order,
+      String provider,
+      String idempotencyKey,
+      BigDecimal amount,
+      String currency) {
+    this.order = order;
+    this.provider = provider;
+    this.status = PaymentStatus.PENDING;
+    this.idempotencyKey = idempotencyKey;
+    this.amount = amount;
+    this.currency = currency;
+  }
+
+  public void markCaptured(String providerReference) {
+    requirePending();
+    status = PaymentStatus.CAPTURED;
+    this.providerReference = providerReference;
+  }
+
+  public void markFailed(String providerReference) {
+    requirePending();
+    status = PaymentStatus.FAILED;
+    this.providerReference = providerReference;
+  }
+
+  private void requirePending() {
+    if (status != PaymentStatus.PENDING) {
+      throw new IllegalStateException("Only a pending payment can receive an outcome.");
+    }
+  }
+
   public OrderEntity getOrder() {
     return order;
   }

@@ -83,7 +83,7 @@ public class SecurityConfiguration {
             HttpMethod.PUT.name(),
             HttpMethod.DELETE.name(),
             HttpMethod.OPTIONS.name()));
-    cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
+    cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN", "Idempotency-Key"));
     cors.setAllowCredentials(true);
     cors.setMaxAge(3600L);
 

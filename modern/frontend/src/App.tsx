@@ -98,6 +98,11 @@ function ProductCard({
         <span className="product-card__price">
           {formatPrice(product.price, product.currency)}
         </span>
+        <span
+          className={`stock-status${product.inStock ? '' : ' stock-status--empty'}`}
+        >
+          {product.inStock ? 'In stock' : 'Out of stock'}
+        </span>
       </span>
       <span className="product-card__action" aria-hidden="true">
         View details <span>↗</span>
@@ -147,6 +152,11 @@ function ProductDetails({
           )}
           <p className="product-detail__price">
             {formatPrice(product.price, product.currency)}
+          </p>
+          <p
+            className={`stock-status${product.inStock ? '' : ' stock-status--empty'}`}
+          >
+            {product.inStock ? 'In stock' : 'Out of stock'}
           </p>
           <p className="product-detail__description">
             {product.description ||
