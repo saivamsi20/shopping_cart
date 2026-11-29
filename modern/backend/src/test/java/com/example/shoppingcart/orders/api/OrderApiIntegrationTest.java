@@ -1,6 +1,7 @@
 package com.example.shoppingcart.orders.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,6 +10,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.shoppingcart.identity.UserPrincipal;
+import com.example.shoppingcart.notifications.NotificationDelivery;
+import com.example.shoppingcart.notifications.NotificationEmail;
+import com.example.shoppingcart.notifications.NotificationEmailContentService;
+import com.example.shoppingcart.notifications.NotificationOutboxRepository;
 import com.example.shoppingcart.orders.OrderStatus;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +34,8 @@ class OrderApiIntegrationTest {
   @Autowired private MockMvc mockMvc;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private PasswordEncoder passwordEncoder;
+  @Autowired private NotificationEmailContentService notificationEmailContentService;
+  @Autowired private NotificationOutboxRepository notificationOutboxRepository;
 
   @Test
   @Transactional
@@ -36,6 +43,14 @@ class OrderApiIntegrationTest {
     UUID ownerId = insertUser();
     UUID otherUserId = insertUser();
     TestOrder order = insertOrder(ownerId, OrderStatus.CONFIRMED);
+    NotificationEmail confirmationEmail =
+        notificationEmailContentService
+            .create(
+                new NotificationDelivery(UUID.randomUUID(), "ORDER_CONFIRMED", "ORDER", order.id()))
+            .orElseThrow();
+    assertEquals(emailFor(ownerId), confirmationEmail.recipient());
+    assertTrue(confirmationEmail.body().contains("1 × Order History Product"));
+    assertTrue(confirmationEmail.body().contains("18.50 USD"));
 
     MvcResult list =
         mockMvc
@@ -110,6 +125,25 @@ class OrderApiIntegrationTest {
 
     assertEquals(1, countOutbox(order.id(), "ORDER_SHIPPED"));
     assertEquals(0, countOutbox(order.id(), "ORDER_CONFIRMED"));
+    var shippedEvent =
+        notificationOutboxRepository
+            .findAllByAggregateTypeAndAggregateIdOrderByCreatedAtAsc("ORDER", order.id())
+            .stream()
+            .filter(event -> event.getEventType().equals("ORDER_SHIPPED"))
+            .findFirst()
+            .orElseThrow();
+    NotificationEmail shippedEmail =
+        notificationEmailContentService
+            .create(
+                new NotificationDelivery(
+                    shippedEvent.getId(),
+                    shippedEvent.getEventType(),
+                    shippedEvent.getAggregateType(),
+                    shippedEvent.getAggregateId()))
+            .orElseThrow();
+    assertEquals(emailFor(ownerId), shippedEmail.recipient());
+    assertTrue(shippedEmail.subject().contains("has shipped"));
+    assertTrue(shippedEmail.body().contains(order.id().toString()));
   }
 
   @Test
@@ -143,7 +177,7 @@ class OrderApiIntegrationTest {
 
   private UUID insertUser() {
     UUID id = UUID.randomUUID();
-    String email = id.toString().replace("-", "") + "@example.test";
+    String email = emailFor(id);
     jdbcTemplate.update(
         "insert into app_users (id, email, normalized_email, password_hash, full_name, enabled, created_at, updated_at)"
             + " values (?, ?, ?, ?, ?, true, now(), now())",
@@ -153,6 +187,10 @@ class OrderApiIntegrationTest {
         passwordEncoder.encode("test-only-order-password"),
         "Order Test User");
     return id;
+  }
+
+  private String emailFor(UUID id) {
+    return id.toString().replace("-", "") + "@example.test";
   }
 
   private TestOrder insertOrder(UUID ownerId, OrderStatus orderStatus) {

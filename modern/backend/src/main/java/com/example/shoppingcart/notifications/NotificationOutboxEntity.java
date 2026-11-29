@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -94,5 +95,46 @@ public class NotificationOutboxEntity extends AuditedEntity {
 
   public String getLastError() {
     return lastError;
+  }
+
+  public void markProcessing(Instant now) {
+    status = NotificationOutboxStatus.PROCESSING;
+    attemptCount = Math.incrementExact(attemptCount);
+    claimedAt = now;
+    lastError = null;
+  }
+
+  public void markDelivered(Instant now) {
+    status = NotificationOutboxStatus.DELIVERED;
+    claimedAt = null;
+    deliveredAt = now;
+    lastError = null;
+  }
+
+  public void markSuppressed() {
+    status = NotificationOutboxStatus.SUPPRESSED;
+    claimedAt = null;
+    lastError = null;
+  }
+
+  public void recordFailure(
+      Instant now, int maxAttempts, Duration initialDelay, Duration maxDelay, String errorCode) {
+    lastError = errorCode.substring(0, Math.min(errorCode.length(), 500));
+    claimedAt = null;
+    if (attemptCount >= maxAttempts) {
+      status = NotificationOutboxStatus.FAILED;
+      return;
+    }
+
+    long initialMillis = Math.max(1, initialDelay.toMillis());
+    long maximumMillis = Math.max(initialMillis, maxDelay.toMillis());
+    int exponent = Math.min(Math.max(attemptCount - 1, 0), 30);
+    long multiplier = 1L << exponent;
+    long retryMillis =
+        initialMillis > maximumMillis / multiplier
+            ? maximumMillis
+            : Math.min(maximumMillis, initialMillis * multiplier);
+    status = NotificationOutboxStatus.PENDING;
+    nextAttemptAt = now.plusMillis(retryMillis);
   }
 }

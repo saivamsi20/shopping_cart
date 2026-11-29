@@ -2,10 +2,12 @@ package com.example.shoppingcart.orders.payment;
 
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /** Local deterministic payment stand-in. It makes no network calls and accepts no card data. */
 @Component
+@Profile("!prod & !razorpay")
 public class LocalMockPaymentProvider implements PaymentProvider {
   private final boolean approvePayments;
 

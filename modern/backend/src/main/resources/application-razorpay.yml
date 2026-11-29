@@ -1,0 +1,3 @@
+app:
+  inventory:
+    reservation-ttl: ${INVENTORY_RESERVATION_TTL:PT30M}

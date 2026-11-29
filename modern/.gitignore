@@ -2,7 +2,7 @@
 infra/.env
 
 # Java / Maven
-backend/target/
+**/target/
 
 # Node / Vite
 frontend/node_modules/

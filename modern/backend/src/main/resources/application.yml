@@ -5,6 +5,17 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/shopping_cart}
     username: ${SPRING_DATASOURCE_USERNAME:shopping_cart_dev}
     password: ${SPRING_DATASOURCE_PASSWORD:}
+  mail:
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+      "[mail.smtp.auth]": ${SPRING_MAIL_SMTP_AUTH:false}
+      "[mail.smtp.starttls.enable]": ${SPRING_MAIL_SMTP_STARTTLS_ENABLE:true}
   jpa:
     open-in-view: false
     hibernate:
@@ -30,6 +41,26 @@ app:
     reservation-cleanup-interval: ${INVENTORY_RESERVATION_CLEANUP_INTERVAL:30000}
   payment:
     mock-outcome: ${PAYMENT_MOCK_OUTCOME:SUCCESS}
+    expiration-cleanup-interval: ${PAYMENT_EXPIRATION_CLEANUP_INTERVAL:30000}
+    razorpay:
+      api-base-url: ${RAZORPAY_API_BASE_URL:https://api.razorpay.com/v1}
+      key-id: ${RAZORPAY_KEY_ID:}
+      key-secret: ${RAZORPAY_KEY_SECRET:}
+      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+      payment-link-ttl: ${RAZORPAY_PAYMENT_LINK_TTL:PT20M}
+      callback-url: ${RAZORPAY_CALLBACK_URL:http://localhost:8080/api/payments/razorpay/return}
+      return-url: ${APP_PAYMENT_RETURN_URL:http://localhost:5173/#/payment-return}
+  notifications:
+    email:
+      enabled: ${NOTIFICATION_EMAIL_ENABLED:false}
+      from: ${NOTIFICATION_EMAIL_FROM:}
+    outbox:
+      poll-interval: ${NOTIFICATION_OUTBOX_POLL_INTERVAL:5000}
+      batch-size: ${NOTIFICATION_OUTBOX_BATCH_SIZE:10}
+      max-attempts: ${NOTIFICATION_OUTBOX_MAX_ATTEMPTS:8}
+      initial-retry-delay: ${NOTIFICATION_OUTBOX_INITIAL_RETRY_DELAY:PT30S}
+      max-retry-delay: ${NOTIFICATION_OUTBOX_MAX_RETRY_DELAY:PT6H}
+      claim-lease: ${NOTIFICATION_OUTBOX_CLAIM_LEASE:PT2M}
 
 server:
   port: ${SERVER_PORT:8080}

@@ -32,7 +32,9 @@ class DatabaseSchemaIntegrationTest {
           "orders",
           "order_items",
           "payment_records",
-          "back_in_stock_requests");
+          "payment_webhook_events",
+          "back_in_stock_requests",
+          "notification_outbox");
 
   @Autowired private JdbcTemplate jdbcTemplate;
 
@@ -59,7 +61,36 @@ class DatabaseSchemaIntegrationTest {
                 "products_status_name_idx",
                 "products_status_price_idx",
                 "products_status_created_idx",
-                "inventory_reservations_expiry_idx")));
+                "inventory_reservations_expiry_idx",
+                "notification_outbox_pending_delivery_idx",
+                "notification_outbox_processing_claim_idx",
+                "notification_outbox_failed_created_idx",
+                "notification_outbox_event_aggregate_uidx",
+                "payment_records_expiry_idx",
+                "payment_records_razorpay_link_uq",
+                "payment_records_razorpay_payment_uq",
+                "payment_webhook_events_received_idx")));
+    assertEquals(
+        1,
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '6' AND success",
+            Integer.class));
+    assertEquals(
+        1,
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '7' AND success",
+            Integer.class));
+    assertEquals(
+        1,
+        jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '8' AND success",
+            Integer.class));
+    String changeSourceCheck =
+        jdbcTemplate.queryForObject(
+            "SELECT check_clause FROM information_schema.check_constraints "
+                + "WHERE constraint_name = 'order_status_history_change_source_check'",
+            String.class);
+    assertTrue(changeSourceCheck.contains("PAYMENT_PROVIDER"));
   }
 
   @Test

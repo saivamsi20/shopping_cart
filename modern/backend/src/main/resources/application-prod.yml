@@ -1,0 +1,31 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true
+
+app:
+  inventory:
+    reservation-ttl: ${INVENTORY_RESERVATION_TTL:PT30M}
+  cors:
+    allowed-origin: ${APP_CORS_ALLOWED_ORIGIN}
+  catalog:
+    image-storage-path: ${PRODUCT_IMAGE_STORAGE_PATH}
+  payment:
+    razorpay:
+      api-base-url: ${RAZORPAY_API_BASE_URL:https://api.razorpay.com/v1}
+      key-id: ${RAZORPAY_KEY_ID}
+      key-secret: ${RAZORPAY_KEY_SECRET}
+      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET}
+      payment-link-ttl: ${RAZORPAY_PAYMENT_LINK_TTL:PT20M}
+      callback-url: ${RAZORPAY_CALLBACK_URL}
+      return-url: ${APP_PAYMENT_RETURN_URL}
+  notifications:
+    email:
+      enabled: ${NOTIFICATION_EMAIL_ENABLED:true}

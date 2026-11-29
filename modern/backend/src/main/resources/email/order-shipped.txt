@@ -1,0 +1,5 @@
+Hello {{customerName}},
+
+Your order {{orderId}} has shipped.
+
+Thank you for shopping with us.

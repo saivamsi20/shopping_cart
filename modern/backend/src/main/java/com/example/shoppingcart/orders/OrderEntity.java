@@ -117,6 +117,13 @@ public class OrderEntity extends AuditedEntity {
     status = OrderStatus.PAYMENT_FAILED;
   }
 
+  public void markPaymentReviewRequired() {
+    if (status != OrderStatus.PENDING_PAYMENT && status != OrderStatus.PAYMENT_FAILED) {
+      throw new IllegalStateException("Only an unpaid order can require payment review.");
+    }
+    status = OrderStatus.PAYMENT_REVIEW;
+  }
+
   public OrderStatus advanceTo(OrderStatus nextStatus) {
     boolean allowed =
         switch (status) {

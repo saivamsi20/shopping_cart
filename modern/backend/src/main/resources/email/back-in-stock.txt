@@ -1,0 +1,5 @@
+Hello {{customerName}},
+
+{{productName}} is back in stock. Availability can change quickly, and this email does not reserve an item.
+
+Visit the store and search for {{productSlug}} to view the product.

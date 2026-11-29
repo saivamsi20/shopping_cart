@@ -3,6 +3,7 @@ package com.example.shoppingcart.inventory;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,6 +13,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,14 +22,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class InventoryReservationService {
   private final InventoryRepository inventoryRepository;
   private final InventoryReservationRepository reservationRepository;
+  private final ApplicationEventPublisher eventPublisher;
   private final Duration reservationTtl;
 
   public InventoryReservationService(
       InventoryRepository inventoryRepository,
       InventoryReservationRepository reservationRepository,
+      ApplicationEventPublisher eventPublisher,
       @Value("${app.inventory.reservation-ttl:PT15M}") Duration reservationTtl) {
     this.inventoryRepository = inventoryRepository;
     this.reservationRepository = reservationRepository;
+    this.eventPublisher = eventPublisher;
     this.reservationTtl = reservationTtl;
   }
 
@@ -73,6 +78,7 @@ public class InventoryReservationService {
     }
     Map<UUID, InventoryEntity> inventories =
         lockInventories(existing.stream().map(InventoryReservationEntity::getProductId).toList());
+    Map<UUID, Integer> availableBefore = availableQuantities(inventories);
     List<InventoryReservationEntity> reservations =
         reservationRepository.lockAllByReservationId(reservationId);
     if (reservations.stream().anyMatch(r -> r.getStatus() == InventoryReservationStatus.CONSUMED)) {
@@ -90,6 +96,7 @@ public class InventoryReservationService {
         }
       }
     }
+    publishAvailabilityTransitions(inventories, availableBefore);
   }
 
   @Transactional
@@ -112,10 +119,12 @@ public class InventoryReservationService {
       throw new InventoryConflictException("Only active inventory reservations can be consumed.");
     }
     if (reservations.stream().anyMatch(r -> !r.getExpiresAt().isAfter(now))) {
+      Map<UUID, Integer> availableBefore = availableQuantities(inventories);
       reservations.forEach(reservation -> {
         inventories.get(reservation.getProductId()).releaseReservation(reservation.getQuantity());
         reservation.markExpired();
       });
+      publishAvailabilityTransitions(inventories, availableBefore);
       return false;
     }
 
@@ -179,6 +188,7 @@ public class InventoryReservationService {
     }
 
     Map<UUID, InventoryEntity> inventories = lockInventories(expiredProductIds);
+    Map<UUID, Integer> availableBefore = availableQuantities(inventories);
     List<InventoryReservationEntity> expired =
         reservationRepository.lockExpiredForProducts(
             InventoryReservationStatus.ACTIVE, now, expiredProductIds);
@@ -189,6 +199,23 @@ public class InventoryReservationService {
       }
       inventory.releaseReservation(reservation.getQuantity());
       reservation.markExpired();
+    });
+    publishAvailabilityTransitions(inventories, availableBefore);
+  }
+
+  private Map<UUID, Integer> availableQuantities(Map<UUID, InventoryEntity> inventories) {
+    Map<UUID, Integer> available = new HashMap<>();
+    inventories.forEach(
+        (productId, inventory) -> available.put(productId, inventory.getAvailableQuantity()));
+    return available;
+  }
+
+  private void publishAvailabilityTransitions(
+      Map<UUID, InventoryEntity> inventories, Map<UUID, Integer> availableBefore) {
+    inventories.forEach((productId, inventory) -> {
+      if (availableBefore.getOrDefault(productId, 0) == 0 && inventory.getAvailableQuantity() > 0) {
+        eventPublisher.publishEvent(new InventoryStockAvailableEvent(productId));
+      }
     });
   }
 }

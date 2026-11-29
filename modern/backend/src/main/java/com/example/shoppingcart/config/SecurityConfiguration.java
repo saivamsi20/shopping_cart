@@ -101,7 +101,9 @@ public class SecurityConfiguration {
       ObjectMapper objectMapper)
       throws Exception {
     http.cors(cors -> cors.configurationSource(corsConfigurationSource));
-    http.csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository));
+    http.csrf(csrf ->
+        csrf.csrfTokenRepository(csrfTokenRepository)
+            .ignoringRequestMatchers("/api/webhooks/razorpay"));
     http.securityContext(context -> context.securityContextRepository(securityContextRepository));
     http.sessionManagement(sessions ->
         sessions
@@ -118,14 +120,15 @@ public class SecurityConfiguration {
                 "/api/auth/login",
                 "/api/catalog/**",
                 "/api/health",
+                "/api/payments/razorpay/return",
+                "/api/webhooks/razorpay",
                 "/actuator/health",
-                "/actuator/health/**",
-                "/v3/api-docs/**",
-                "/swagger-ui/**",
-                "/swagger-ui.html")
+                "/actuator/health/**")
             .permitAll()
             .requestMatchers("/api/admin/**")
             .hasRole("ADMIN")
+            .requestMatchers("/api/back-in-stock-requests/**")
+            .hasRole("CUSTOMER")
             .requestMatchers(HttpMethod.OPTIONS, "/**")
             .permitAll()
             .anyRequest()

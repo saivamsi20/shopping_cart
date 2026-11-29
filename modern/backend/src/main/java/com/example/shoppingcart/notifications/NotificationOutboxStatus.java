@@ -4,5 +4,6 @@ public enum NotificationOutboxStatus {
   PENDING,
   PROCESSING,
   DELIVERED,
-  FAILED
+  FAILED,
+  SUPPRESSED
 }

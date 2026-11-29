@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
 
 @Entity
 @Table(name = "payment_records")
@@ -23,6 +24,15 @@ public class PaymentRecordEntity extends AuditedEntity {
 
   @Column(name = "provider_reference", length = 200)
   private String providerReference;
+
+  @Column(name = "provider_payment_id", length = 200)
+  private String providerPaymentId;
+
+  @Column(name = "checkout_url", length = 2048)
+  private String checkoutUrl;
+
+  @Column(name = "expires_at")
+  private Instant expiresAt;
 
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 24)
@@ -44,25 +54,52 @@ public class PaymentRecordEntity extends AuditedEntity {
       String provider,
       String idempotencyKey,
       BigDecimal amount,
-      String currency) {
+      String currency,
+      Instant expiresAt) {
     this.order = order;
     this.provider = provider;
     this.status = PaymentStatus.PENDING;
     this.idempotencyKey = idempotencyKey;
     this.amount = amount;
     this.currency = currency;
+    this.expiresAt = expiresAt;
   }
 
-  public void markCaptured(String providerReference) {
+  public void attachCheckout(String providerReference, String checkoutUrl, Instant expiresAt) {
+    requirePending();
+    if (providerReference == null
+        || providerReference.isBlank()
+        || checkoutUrl == null
+        || expiresAt == null) {
+      throw new IllegalArgumentException("A payment link requires its provider ID and URL.");
+    }
+    this.providerReference = providerReference;
+    this.checkoutUrl = checkoutUrl;
+    this.expiresAt = expiresAt;
+  }
+
+  public void markCaptured(String providerReference, String providerPaymentId) {
     requirePending();
     status = PaymentStatus.CAPTURED;
-    this.providerReference = providerReference;
+    if (providerReference != null) this.providerReference = providerReference;
+    this.providerPaymentId = providerPaymentId;
   }
 
   public void markFailed(String providerReference) {
     requirePending();
     status = PaymentStatus.FAILED;
-    this.providerReference = providerReference;
+    if (providerReference != null) {
+      this.providerReference = providerReference;
+    }
+  }
+
+  public void markRefundRequired(String providerReference, String providerPaymentId) {
+    if (status != PaymentStatus.PENDING && status != PaymentStatus.FAILED) {
+      throw new IllegalStateException("Only unresolved payments can require refund review.");
+    }
+    status = PaymentStatus.REFUND_REQUIRED;
+    if (providerReference != null) this.providerReference = providerReference;
+    this.providerPaymentId = providerPaymentId;
   }
 
   private void requirePending() {
@@ -81,6 +118,18 @@ public class PaymentRecordEntity extends AuditedEntity {
 
   public String getProviderReference() {
     return providerReference;
+  }
+
+  public String getProviderPaymentId() {
+    return providerPaymentId;
+  }
+
+  public String getCheckoutUrl() {
+    return checkoutUrl;
+  }
+
+  public Instant getExpiresAt() {
+    return expiresAt;
   }
 
   public PaymentStatus getStatus() {

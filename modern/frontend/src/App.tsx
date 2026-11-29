@@ -1,522 +1,404 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  getCategories,
-  getProduct,
-  getProducts,
-  type CategorySummary,
-  type PageResponse,
-  type ProductDetail,
-  type ProductImage as ProductImageData,
-  type ProductSummary,
-} from './catalogApi';
+  addCartItem,
+  checkout as checkoutOrder,
+  getCart,
+  getCurrentAccount,
+  login,
+  logout,
+  registerAccount,
+  removeCartItem,
+  updateAccount,
+  updateCartItem,
+  type Account,
+  type Cart,
+} from './api';
+import { AuthPanel } from './AuthPanel';
+import { AccountPage } from './pages/AccountPage';
+import { AdminPage } from './pages/AdminPage';
+import { CartPage, type ShippingAddress } from './pages/CartPage';
+import { CatalogPage } from './pages/CatalogPage';
+import { OrdersPage } from './pages/OrdersPage';
+import {
+  PaymentReturnPage,
+  paymentReturnOrderId,
+} from './pages/PaymentReturnPage';
+import { EmptyState, LoadingState } from './ui';
 
-const PAGE_SIZE = 12;
+type AppView =
+  'shop' | 'cart' | 'orders' | 'account' | 'admin' | 'payment-return';
 
-type SearchFilters = {
-  q: string;
-  brand: string;
-  attribute: string;
-  value: string;
-};
+function currentView(): AppView {
+  const route = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+  if (
+    route === 'cart' ||
+    route === 'orders' ||
+    route === 'account' ||
+    route === 'admin' ||
+    route === 'payment-return'
+  )
+    return route;
+  return 'shop';
+}
 
-function readProductSlug(): string | null {
-  const match = window.location.hash.match(/^#\/products\/(.+)$/);
-  if (!match) return null;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return null;
+function navigateTo(view: AppView) {
+  const hash = view === 'shop' ? '#/' : `#/${view}`;
+  if (window.location.hash === hash) {
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  } else {
+    window.location.hash = hash;
   }
-}
-
-function formatPrice(price: number, currency: string): string {
-  return new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency,
-  }).format(price);
-}
-
-function ProductArtwork({
-  image,
-  name,
-  category,
-}: {
-  image?: ProductImageData;
-  name: string;
-  category: string;
-}) {
-  const [imageFailed, setImageFailed] = useState(false);
-
-  if (!image || imageFailed) {
-    return (
-      <div
-        className="product-artwork__placeholder"
-        role="img"
-        aria-label={`${name} image placeholder`}
-      >
-        <span>{category}</span>
-        <strong>{name}</strong>
-      </div>
-    );
-  }
-
-  return (
-    <img
-      className="product-artwork__image"
-      src={image.url}
-      alt={image.altText || name}
-      loading="lazy"
-      onError={() => setImageFailed(true)}
-    />
-  );
-}
-
-function ProductCard({
-  product,
-  onOpen,
-}: {
-  product: ProductSummary;
-  onOpen: () => void;
-}) {
-  return (
-    <button className="product-card" type="button" onClick={onOpen}>
-      <span className="product-card__artwork">
-        <ProductArtwork
-          image={product.images[0]}
-          name={product.name}
-          category={product.category?.name ?? 'Featured'}
-        />
-      </span>
-      <span className="product-card__meta">
-        <span className="product-card__category">
-          {product.category?.name ?? 'Shop'}
-        </span>
-        <span className="product-card__name">{product.name}</span>
-        <span className="product-card__brand">
-          {product.brand ?? 'Selected for you'}
-        </span>
-        <span className="product-card__price">
-          {formatPrice(product.price, product.currency)}
-        </span>
-        <span
-          className={`stock-status${product.inStock ? '' : ' stock-status--empty'}`}
-        >
-          {product.inStock ? 'In stock' : 'Out of stock'}
-        </span>
-      </span>
-      <span className="product-card__action" aria-hidden="true">
-        View details <span>↗</span>
-      </span>
-    </button>
-  );
-}
-
-function ProductDetails({
-  product,
-  onBack,
-}: {
-  product: ProductDetail;
-  onBack: () => void;
-}) {
-  return (
-    <main className="detail-shell">
-      <button className="back-link" type="button" onClick={onBack}>
-        <span aria-hidden="true">←</span> Back to products
-      </button>
-      <article className="product-detail">
-        <div className="product-detail__gallery">
-          {product.images.length > 0 ? (
-            product.images.map((image) => (
-              <div className="product-detail__image" key={image.id}>
-                <ProductArtwork
-                  image={image}
-                  name={product.name}
-                  category={product.category?.name ?? 'Featured'}
-                />
-              </div>
-            ))
-          ) : (
-            <div className="product-detail__image">
-              <ProductArtwork
-                name={product.name}
-                category={product.category?.name ?? 'Featured'}
-              />
-            </div>
-          )}
-        </div>
-        <div className="product-detail__copy">
-          <p className="eyebrow">{product.category?.name ?? 'Shopping Cart'}</p>
-          <h1>{product.name}</h1>
-          {product.brand && (
-            <p className="product-detail__brand">{product.brand}</p>
-          )}
-          <p className="product-detail__price">
-            {formatPrice(product.price, product.currency)}
-          </p>
-          <p
-            className={`stock-status${product.inStock ? '' : ' stock-status--empty'}`}
-          >
-            {product.inStock ? 'In stock' : 'Out of stock'}
-          </p>
-          <p className="product-detail__description">
-            {product.description ||
-              'A thoughtfully selected item for everyday use.'}
-          </p>
-          {product.attributes.length > 0 && (
-            <dl className="product-attributes">
-              {product.attributes.map((attribute) => (
-                <div key={attribute.name}>
-                  <dt>{attribute.name}</dt>
-                  <dd>{attribute.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </div>
-      </article>
-    </main>
-  );
 }
 
 function App() {
-  const [categories, setCategories] = useState<CategorySummary[]>([]);
-  const [category, setCategory] = useState('');
-  const [searchText, setSearchText] = useState('');
-  const [brandText, setBrandText] = useState('');
-  const [attributeText, setAttributeText] = useState('color');
-  const [valueText, setValueText] = useState('');
-  const [filters, setFilters] = useState<SearchFilters>({
-    q: '',
-    brand: '',
-    attribute: 'color',
-    value: '',
-  });
-  const [sort, setSort] = useState('name');
-  const [pageNumber, setPageNumber] = useState(0);
-  const [productsPage, setProductsPage] =
-    useState<PageResponse<ProductSummary> | null>(null);
-  const [listLoading, setListLoading] = useState(true);
-  const [listError, setListError] = useState('');
-  const [detail, setDetail] = useState<ProductDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState('');
-  const [selectedSlug, setSelectedSlug] = useState(readProductSlug);
-  const [reloadCount, setReloadCount] = useState(0);
+  const [view, setView] = useState<AppView>(currentView);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [showAuth, setShowAuth] = useState(false);
+  const [cart, setCart] = useState<Cart | null>(null);
+  const [cartLoading, setCartLoading] = useState(false);
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
-    const controller = new AbortController();
-    getCategories(controller.signal)
-      .then(setCategories)
-      .catch((error: unknown) => {
-        if (!(error instanceof DOMException && error.name === 'AbortError')) {
-          setListError(
-            error instanceof Error
-              ? error.message
-              : 'Categories are unavailable.',
-          );
-        }
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const onHashChange = () => setSelectedSlug(readProductSlug());
+    const onHashChange = () => setView(currentView());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   useEffect(() => {
-    if (!selectedSlug) {
-      setDetail(null);
-      setDetailError('');
-      return;
-    }
-    const controller = new AbortController();
-    setDetailLoading(true);
-    setDetailError('');
-    getProduct(selectedSlug, controller.signal)
-      .then(setDetail)
-      .catch((error: unknown) => {
-        if (!(error instanceof DOMException && error.name === 'AbortError')) {
-          setDetailError(
-            error instanceof Error
-              ? error.message
-              : 'This product is unavailable.',
+    let active = true;
+    getCurrentAccount()
+      .then((result) => {
+        if (active) setAccount(result);
+      })
+      .catch((reason: unknown) => {
+        if (active)
+          setMessage(
+            reason instanceof Error
+              ? reason.message
+              : 'We could not check your account.',
           );
-        }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setDetailLoading(false);
+        if (active) setSessionLoading(false);
       });
-    return () => controller.abort();
-  }, [selectedSlug]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
-    if (selectedSlug) return;
-    const controller = new AbortController();
-    setListLoading(true);
-    setListError('');
-    getProducts(
-      {
-        ...filters,
-        category,
-        sort,
-        page: pageNumber,
-        size: PAGE_SIZE,
-      },
-      controller.signal,
-    )
-      .then(setProductsPage)
-      .catch((error: unknown) => {
-        if (!(error instanceof DOMException && error.name === 'AbortError')) {
-          setListError(
-            error instanceof Error
-              ? error.message
-              : 'Products are unavailable.',
-          );
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setListLoading(false);
-      });
-    return () => controller.abort();
-  }, [filters, category, sort, pageNumber, reloadCount, selectedSlug]);
+    if (sessionLoading || account || view === 'shop') return;
+    setShowAuth(true);
+  }, [account, sessionLoading, view]);
 
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPageNumber(0);
-    setFilters({
-      q: searchText.trim(),
-      brand: brandText.trim(),
-      attribute: attributeText.trim(),
-      value: valueText.trim(),
-    });
-  }
-
-  function showCatalog() {
-    if (window.location.hash === '' || window.location.hash === '#/') {
-      setSelectedSlug(null);
+  useEffect(() => {
+    if (!account) {
+      setCart(null);
       return;
     }
-    window.location.hash = '#/';
+    let active = true;
+    setCartLoading(true);
+    getCart()
+      .then((result) => {
+        if (active) setCart(result);
+      })
+      .catch((reason: unknown) => {
+        if (active)
+          setMessage(
+            reason instanceof Error
+              ? reason.message
+              : 'Your cart could not be loaded.',
+          );
+      })
+      .finally(() => {
+        if (active) setCartLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [account?.id]);
+
+  async function signIn(email: string, password: string) {
+    const signedIn = await login(email, password);
+    setAccount(signedIn);
+    setShowAuth(false);
+    setMessage(`Welcome back, ${signedIn.fullName.split(' ')[0]}.`);
   }
 
-  function openProduct(slug: string) {
-    window.location.hash = `#/products/${encodeURIComponent(slug)}`;
+  async function createAccount(
+    email: string,
+    password: string,
+    fullName: string,
+  ) {
+    await registerAccount(email, password, fullName);
   }
 
-  if (selectedSlug) {
-    return (
-      <>
-        <header className="site-header">
-          <a className="brand-mark" href="#/" onClick={showCatalog}>
-            <span className="brand-mark__icon" aria-hidden="true">
-              S
-            </span>
-            <span>Studio Market</span>
-          </a>
-          <span className="header-caption">
-            Thoughtful finds for daily life
-          </span>
-        </header>
-        {detailLoading && (
-          <p className="center-message" role="status">
-            Loading product…
-          </p>
-        )}
-        {detailError && (
-          <main className="detail-shell">
-            <button className="back-link" type="button" onClick={showCatalog}>
-              ← Back to products
-            </button>
-            <p className="error-panel" role="alert">
-              {detailError}
-            </p>
-          </main>
-        )}
-        {detail && <ProductDetails product={detail} onBack={showCatalog} />}
-      </>
-    );
+  async function signOut() {
+    try {
+      await logout();
+      setAccount(null);
+      setCart(null);
+      setMessage('You have signed out.');
+      navigateTo('shop');
+    } catch (reason) {
+      setMessage(
+        reason instanceof Error ? reason.message : 'We could not sign you out.',
+      );
+    }
   }
+
+  async function refreshCart() {
+    setCartLoading(true);
+    try {
+      setCart(await getCart());
+    } finally {
+      setCartLoading(false);
+    }
+  }
+
+  async function addToCart(productId: string, quantity: number) {
+    const updated = await addCartItem(productId, quantity);
+    setCart(updated);
+  }
+
+  async function updateItem(productId: string, quantity: number) {
+    setCart(await updateCartItem(productId, quantity));
+  }
+
+  async function removeItem(productId: string) {
+    await removeCartItem(productId);
+    await refreshCart();
+  }
+
+  async function placeOrder(key: string, address: ShippingAddress) {
+    const result = await checkoutOrder(key, address);
+    await refreshCart();
+    return result;
+  }
+
+  async function saveProfile(email: string, fullName: string) {
+    const updated = await updateAccount(email, fullName);
+    setAccount(updated);
+    setMessage('Your profile has been updated.');
+    return updated;
+  }
+
+  const isAdmin = account?.roles.includes('ADMIN') ?? false;
+  const cartItemCount =
+    cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const protectedRoute = view !== 'shop';
+  const isProtectedContentReady =
+    !protectedRoute || Boolean(account) || sessionLoading;
 
   return (
-    <>
+    <div className="app-frame">
       <header className="site-header">
-        <a className="brand-mark" href="#/" onClick={showCatalog}>
+        <a
+          className="brand-mark"
+          href="#/"
+          onClick={(event) => {
+            event.preventDefault();
+            navigateTo('shop');
+          }}
+        >
           <span className="brand-mark__icon" aria-hidden="true">
             S
           </span>
           <span>Studio Market</span>
         </a>
-        <span className="header-caption">Thoughtful finds for daily life</span>
-      </header>
-      <main className="catalog-shell">
-        <section className="catalog-hero" aria-labelledby="catalog-title">
-          <div>
-            <p className="eyebrow">A little something useful</p>
-            <h1 id="catalog-title">Find your next favorite.</h1>
-            <p>Explore the collection, then open an item to see the details.</p>
-          </div>
-          <div className="hero-stamp" aria-hidden="true">
-            <span>Curated</span>
-            <strong>
-              for
-              <br />
-              everyday
-            </strong>
-          </div>
-        </section>
-
-        <form className="catalog-filters" onSubmit={submitSearch}>
-          <label className="search-field">
-            <span>Search products</span>
-            <input
-              type="search"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder="Try headphones or lamp"
-            />
-          </label>
-          <label>
-            <span>Category</span>
-            <select
-              value={category}
-              onChange={(event) => {
-                setCategory(event.target.value);
-                setPageNumber(0);
-              }}
-            >
-              <option value="">All categories</option>
-              {categories.map((item) => (
-                <option key={item.id} value={item.slug}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Brand</span>
-            <input
-              value={brandText}
-              onChange={(event) => setBrandText(event.target.value)}
-              placeholder="Any brand"
-            />
-          </label>
-          <label className="attribute-field">
-            <span>Attribute</span>
-            <input
-              value={attributeText}
-              onChange={(event) => setAttributeText(event.target.value)}
-              placeholder="color"
-            />
-          </label>
-          <label>
-            <span>Value</span>
-            <input
-              value={valueText}
-              onChange={(event) => setValueText(event.target.value)}
-              placeholder="Any value"
-            />
-          </label>
-          <button className="search-button" type="submit">
-            Search
+        <p className="header-caption">Thoughtful finds for daily life</p>
+        <nav className="main-nav" aria-label="Main navigation">
+          <button
+            className={
+              view === 'shop'
+                ? 'main-nav__link main-nav__link--active'
+                : 'main-nav__link'
+            }
+            type="button"
+            aria-current={view === 'shop' ? 'page' : undefined}
+            onClick={() => navigateTo('shop')}
+          >
+            Shop
           </button>
-        </form>
-
-        <section className="catalog-results" aria-labelledby="results-heading">
-          <div className="results-heading">
-            <div>
-              <p className="eyebrow">The collection</p>
-              <h2 id="results-heading">
-                {productsPage
-                  ? `${productsPage.totalElements} items`
-                  : 'Products'}
-              </h2>
-            </div>
-            <label className="sort-field">
-              <span>Sort by</span>
-              <select
-                value={sort}
-                onChange={(event) => {
-                  setSort(event.target.value);
-                  setPageNumber(0);
-                }}
-              >
-                <option value="name">Name</option>
-                <option value="price">Price: low to high</option>
-                <option value="newest">Newest</option>
-              </select>
-            </label>
-          </div>
-
-          {listLoading && (
-            <p className="center-message" role="status">
-              Loading products…
-            </p>
-          )}
-          {listError && (
-            <div className="error-panel" role="alert">
-              <span>{listError}</span>
+          {account && (
+            <>
               <button
+                className={
+                  view === 'cart'
+                    ? 'main-nav__link main-nav__link--active'
+                    : 'main-nav__link'
+                }
                 type="button"
-                onClick={() => setReloadCount((count) => count + 1)}
+                aria-current={view === 'cart' ? 'page' : undefined}
+                onClick={() => navigateTo('cart')}
               >
-                Try again
+                Cart{' '}
+                <span
+                  className="nav-count"
+                  aria-label={`${cartItemCount} items`}
+                >
+                  {cartItemCount}
+                </span>
               </button>
-            </div>
+              <button
+                className={
+                  view === 'orders'
+                    ? 'main-nav__link main-nav__link--active'
+                    : 'main-nav__link'
+                }
+                type="button"
+                aria-current={view === 'orders' ? 'page' : undefined}
+                onClick={() => navigateTo('orders')}
+              >
+                Orders
+              </button>
+              <button
+                className={
+                  view === 'account'
+                    ? 'main-nav__link main-nav__link--active'
+                    : 'main-nav__link'
+                }
+                type="button"
+                aria-current={view === 'account' ? 'page' : undefined}
+                onClick={() => navigateTo('account')}
+              >
+                Account
+              </button>
+              {isAdmin && (
+                <button
+                  className={
+                    view === 'admin'
+                      ? 'main-nav__link main-nav__link--active'
+                      : 'main-nav__link'
+                  }
+                  type="button"
+                  aria-current={view === 'admin' ? 'page' : undefined}
+                  onClick={() => navigateTo('admin')}
+                >
+                  Admin
+                </button>
+              )}
+              <button
+                className="button button--quiet button--small nav-signout"
+                type="button"
+                onClick={() => void signOut()}
+              >
+                Sign out
+              </button>
+            </>
           )}
-          {!listLoading && !listError && productsPage?.content.length === 0 && (
-            <div className="empty-state">
-              <span aria-hidden="true">⌕</span>
-              <h3>No products match those filters.</h3>
-              <p>Try another search, category, or attribute value.</p>
-            </div>
+          {!account && !sessionLoading && (
+            <button
+              className="button button--primary button--small"
+              type="button"
+              onClick={() => setShowAuth(true)}
+            >
+              Sign in
+            </button>
           )}
-          {!listLoading &&
-            !listError &&
-            productsPage &&
-            productsPage.content.length > 0 && (
-              <>
-                <div className="product-grid">
-                  {productsPage.content.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      onOpen={() => openProduct(product.slug)}
-                    />
-                  ))}
-                </div>
-                <nav className="pagination" aria-label="Product pages">
-                  <button
-                    type="button"
-                    disabled={pageNumber === 0}
-                    onClick={() =>
-                      setPageNumber((page) => Math.max(0, page - 1))
-                    }
-                  >
-                    Previous
-                  </button>
-                  <span>
-                    Page {pageNumber + 1} of{' '}
-                    {Math.max(productsPage.totalPages, 1)}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={!productsPage.hasNext}
-                    onClick={() => setPageNumber((page) => page + 1)}
-                  >
-                    Next
-                  </button>
-                </nav>
-              </>
-            )}
-        </section>
-      </main>
+          {sessionLoading && (
+            <span className="nav-session" role="status">
+              Checking account…
+            </span>
+          )}
+        </nav>
+      </header>
+
+      {message && (
+        <div className="app-message" role="status">
+          <span>{message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss message"
+            onClick={() => setMessage('')}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {view === 'shop' && (
+        <CatalogPage
+          isSignedIn={Boolean(account)}
+          onRequireSignIn={() => setShowAuth(true)}
+          onAddToCart={addToCart}
+        />
+      )}
+      {view === 'cart' &&
+        (isProtectedContentReady ? (
+          account ? (
+            <CartPage
+              cart={cart}
+              loading={cartLoading}
+              onRefresh={refreshCart}
+              onUpdate={updateItem}
+              onRemove={removeItem}
+              onCheckout={placeOrder}
+              onGoToOrders={() => navigateTo('orders')}
+            />
+          ) : (
+            <LoadingState label="Checking your account…" />
+          )
+        ) : (
+          <LoadingState label="Checking your account…" />
+        ))}
+      {view === 'orders' &&
+        (account ? (
+          <OrdersPage />
+        ) : (
+          <LoadingState label="Checking your account…" />
+        ))}
+      {view === 'payment-return' &&
+        (account ? (
+          <PaymentReturnPage
+            orderId={paymentReturnOrderId()}
+            onGoToOrders={() => navigateTo('orders')}
+          />
+        ) : (
+          <LoadingState label="Checking your account…" />
+        ))}
+      {view === 'account' &&
+        (account ? (
+          <AccountPage account={account} onSave={saveProfile} />
+        ) : (
+          <LoadingState label="Checking your account…" />
+        ))}
+      {view === 'admin' &&
+        (isAdmin ? (
+          <AdminPage />
+        ) : account ? (
+          <main className="page-shell">
+            <EmptyState
+              title="Admin access required."
+              description="This workspace is available to administrators only."
+              action={
+                <button
+                  className="button button--quiet"
+                  type="button"
+                  onClick={() => navigateTo('shop')}
+                >
+                  Return to the shop
+                </button>
+              }
+            />
+          </main>
+        ) : (
+          <LoadingState label="Checking your account…" />
+        ))}
+
       <footer className="site-footer">
         <span>Studio Market</span>
-        <span>Thoughtful finds for everyday life</span>
+        <span>Made for the everyday.</span>
       </footer>
-    </>
+      {showAuth && (
+        <AuthPanel
+          onClose={() => setShowAuth(false)}
+          onLogin={signIn}
+          onRegister={createAccount}
+        />
+      )}
+    </div>
   );
 }
 

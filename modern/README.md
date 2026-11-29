@@ -6,9 +6,7 @@ the reference implementation and is not changed by this foundation.
 ## Phase 1 foundation
 
 - `backend/` is one Spring Boot REST application built for Java 27 with Maven.
-  It currently
-  exposes `/api/health`, Actuator health probes, and an OpenAPI document at
-  `/v3/api-docs` (Swagger UI at `/swagger-ui.html`).
+  It currently exposes `/api/health` and Actuator health probes.
 - `frontend/` is a React and TypeScript Vite application. Its development server
   proxies `/api` requests to the backend on port 8080.
 - `infra/compose.yaml` provides PostgreSQL 18 for local development. Flyway
@@ -143,20 +141,53 @@ shipping-rate integration is approved. The API does not accept price, total,
 payment-card, or CVV fields.
 
 Each checkout reserves inventory and persists the order, item price snapshots,
-and payment outcome in one database transaction. Approved mock payments consume
-the reservation, mark the order `CONFIRMED`, and convert the cart. Declined mock
-payments release the reservation, mark the order `PAYMENT_FAILED`, and leave the
-cart available. Reusing the same idempotency key and shipping address returns
-the original order without processing another payment. To retry a failed order,
-send a new idempotency key. Reusing a key with a different shipping address
-returns a conflict.
+and pending payment in one database transaction. The provider call occurs after
+that transaction commits. A successful local mock consumes the reservation,
+marks the order `CONFIRMED`, and converts the cart. A declined mock releases the
+reservation, marks the order `PAYMENT_FAILED`, and leaves the cart available.
+Reusing the same idempotency key and shipping address returns the original
+order. To retry a failed order, send a new idempotency key. Reusing a key with a
+different shipping address returns a conflict.
 
 The configured `LOCAL_MOCK` payment provider is deterministic and makes no
 network calls. `PAYMENT_MOCK_OUTCOME` can be set to `SUCCESS` or `FAILURE` for
 local demonstrations; the default is `SUCCESS`. This is not a real payment
 integration, and the application never collects or stores card data. Order
-history and fulfillment management are available through the APIs; customer and
-admin browser screens remain part of Phase 10.
+history and fulfillment management are available through the APIs and the
+Phase 10 browser screens.
+
+### Razorpay hosted payment links
+
+The `razorpay` profile and the `prod` profile use Razorpay hosted Payment Links
+for INR orders. The API converts rupees to paise on the server; client-submitted
+amounts are never used. The browser is redirected to Razorpay, and the app
+confirms payment only after a signed payment-link callback or a verified
+`payment_link.paid` webhook. Webhook signatures are checked against the raw
+request body, and Razorpay event IDs are stored to prevent duplicate settlement.
+Payment-link creation is outside the database transaction. Pending payments
+expire after the inventory reservation, which then releases stock and leaves
+the cart available.
+
+Razorpay requires hosted links to remain payable for at least 15 minutes. The
+default link lifetime is 20 minutes and the Razorpay profiles reserve inventory
+for 30 minutes, leaving time for payment delivery. Do not shorten the inventory
+reservation below the payment-link lifetime.
+
+To test with Razorpay Test Mode, configure `RAZORPAY_KEY_ID`,
+`RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_CALLBACK_URL`, and
+`APP_PAYMENT_RETURN_URL` in the application process environment, then start the
+backend with the `razorpay` Spring profile. Use test credentials only. Configure
+the Dashboard webhook event `payment_link.paid` to an HTTPS tunnel or staging
+URL ending in `/api/webhooks/razorpay`; the webhook secret must match the
+application value. The customer is redirected back through the server callback
+and the frontend polls the order status. Razorpay hosted pages ask the customer
+to enter their payment details there; this application does not collect or store
+card data.
+
+The development seed catalog is INR: Air Fryer ₹5,499, Smart Lamp ₹3,199, and
+Wireless Headphones ₹6,999. Updating the repeatable development seed updates
+these fixed `DEV-*` products on the next migration run; it does not modify
+non-development products.
 
 ## Phase 8 order history and fulfillment
 
@@ -172,8 +203,40 @@ is not exposed until payment refund and inventory-return behavior is implemented
 Order confirmation and shipment events are written to a transactional
 notification outbox in the same database transaction as the order change. The
 outbox prevents a committed order update from losing its notification event;
-Phase 9 adds email delivery, retries, and failure reporting. Delivery does not
-run inside the order transaction.
+email delivery, retries, and failure reporting are implemented in Phase 9.
+Delivery does not run inside the order transaction.
+
+## Phase 9 back-in-stock alerts and email
+
+Signed-in customers can create a back-in-stock alert with
+`POST /api/back-in-stock-requests` and a JSON body containing `productId`. The
+request uses the signed-in account's email address; clients cannot submit a
+different recipient. Alerts are limited to active products with no available
+stock. Repeating the request for the same product and account returns the
+existing active request. Customers can view or cancel only their own request
+with `GET` or `DELETE /api/back-in-stock-requests/{requestId}`. State-changing
+calls require the session CSRF token.
+
+Registration, order confirmation, shipment, and back-in-stock emails are
+queued in `notification_outbox`. Inventory and order changes commit separately
+from SMTP delivery. Delivery is disabled by default; when enabled, configure
+`NOTIFICATION_EMAIL_ENABLED=true`, `NOTIFICATION_EMAIL_FROM`,
+`SPRING_MAIL_HOST`, and `SPRING_MAIL_PORT`. Optional SMTP authentication uses
+`SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, and
+`SPRING_MAIL_SMTP_AUTH=true`; `SPRING_MAIL_SMTP_STARTTLS_ENABLE` controls
+STARTTLS. SMTP connection, read, and write timeouts are set to five seconds.
+When email is enabled without a sender address or SMTP host, the application
+fails during startup with a configuration error.
+
+The background worker claims due outbox events in small batches, retries
+temporary failures with exponential delays, and marks an event `FAILED` after
+the configured `NOTIFICATION_OUTBOX_MAX_ATTEMPTS` (default 8). Administrators
+can inspect failures at `GET /api/admin/notifications/failed`; the response
+contains event type, attempt count, and a safe error code, but no recipient or
+message payload. Delivery is at-least-once: if an SMTP server accepts a message
+and the app stops before recording success, a retry can send it again. The
+outbox keeps delivery failures from silently reversing successful account,
+inventory, or order changes.
 
 ## Requirements
 
@@ -203,6 +266,11 @@ docker compose --env-file modern/infra/.env -f modern/infra/compose.yaml up -d
 Start the backend in another terminal from the repository root:
 
 ```powershell
+$dbSettings = Get-Content .\modern\infra\.env -Raw | ConvertFrom-StringData
+$env:SPRING_DATASOURCE_URL = "jdbc:postgresql://localhost:$($dbSettings.POSTGRES_PORT)/$($dbSettings.POSTGRES_DB)"
+$env:SPRING_DATASOURCE_USERNAME = $dbSettings.POSTGRES_USER
+$env:SPRING_DATASOURCE_PASSWORD = $dbSettings.POSTGRES_PASSWORD
+$env:SPRING_PROFILES_ACTIVE = "dev"
 .\modern\backend\mvnw.cmd -f modern/backend/pom.xml spring-boot:run
 ```
 
@@ -217,17 +285,36 @@ npm run dev
 ```
 
 The frontend is served at <http://localhost:5173>. The backend health endpoint
-is <http://localhost:8080/api/health>; OpenAPI is available at
-<http://localhost:8080/v3/api-docs>.
+is <http://localhost:8080/api/health>.
 
 ## Checks
 
 ```powershell
-.\modern\backend\mvnw.cmd -f modern/backend/pom.xml clean verify
+.\modern\backend\mvnw.cmd -f modern/backend/pom.xml --batch-mode --no-transfer-progress '-Dmaven.build.cache.enabled=false' clean verify
 cd modern/frontend
 npm install
 npm run check
+npm audit --audit-level=high
 ```
+
+The cache is disabled for the verification command so a release check executes
+the tests instead of restoring prior test results. The Maven verification runs
+the backend unit and PostgreSQL integration tests, packages the application, and
+checks Java formatting. Frontend `check` runs ESLint, Prettier, TypeScript, and
+the Vite production build. `npm audit` checks the frontend dependency tree
+against the npm advisory service. The frontend does not yet have a unit or
+browser end-to-end test runner, so customer/admin journeys need manual browser
+verification.
+
+For a Maven dependency vulnerability scan, set `NVD_API_KEY` in the local
+environment or secret store, then run this from `modern/backend`:
+
+```powershell
+.\mvnw.cmd --batch-mode --no-transfer-progress '-DnvdApiKeyEnvironmentVariable=NVD_API_KEY' '-DdataDirectory=target/dependency-check-data' '-DfailBuildOnCVSS=7.0' org.owasp:dependency-check-maven:13.0.0:check
+```
+
+The first scan downloads and indexes vulnerability data and may take several
+minutes. Do not put the NVD key in the repository or command history.
 
 The Maven wrapper is also available as `modern/backend/mvnw.cmd` on Windows and
 `modern/backend/mvnw` on Unix-like systems. From `modern/backend`, use
@@ -241,16 +328,66 @@ migration recorded in that database. CI starts an isolated PostgreSQL service
 for the backend job.
 
 The CI workflow runs the Maven verification, frontend checks, and Compose
-configuration validation. Commit the generated npm lockfile when package
-registry access is available so subsequent installs can use `npm ci` for
-reproducible dependency resolution.
+configuration validation, plus the frontend dependency audit. Dependabot is
+configured to check Maven, npm, and GitHub Actions dependencies weekly. Keep the
+tracked npm lockfile committed for reproducible frontend installs.
 
 ## Scope and safety
 
 The API implements identity, catalog, inventory, persistent carts, checkout
-with a local mock payment provider, and order history/fulfillment APIs. Email
-notifications and customer/admin browser screens are still planned phases. The
-application does not collect or store payment card data.
+with a local mock payment provider, order history/fulfillment, and queued email
+notifications. Responsive customer and admin browser screens are available in
+the frontend. The application does not collect or store payment card data.
 PostgreSQL is the only database configured for the new application. Never
 commit `infra/.env`; `.env.example` contains placeholders only.
+
+## Phase 10 customer and admin screens
+
+The browser app at <http://localhost:5173> provides product search, category,
+brand and attribute filters, sorting, product details, and stock alerts.
+Customers can register or sign in, edit their account profile, keep a persistent
+cart, adjust quantities, submit a shipping address, and view order history and
+status details. Checkout uses the local mock payment provider described above;
+it never asks for card data.
+
+The admin workspace provides product creation and editing, category and
+attribute selection, image upload/removal, inventory updates, order status
+changes, and a safe report of failed email delivery. The server enforces admin
+authorization for every admin API; the browser does not grant access by itself.
+An administrator account must be provisioned outside public registration before
+those screens can be used.
+
+The frontend sends the session cookie and obtains the current CSRF token for
+state-changing requests. Keep the backend and PostgreSQL running as described
+under Local development, then start the Vite frontend from `modern/frontend`.
+
+## Release readiness and production deployment
+
+The `prod` Spring profile is a hardened configuration boundary, not a signal
+that this sample is ready to deploy. It forces the session cookie's `Secure`
+flag and requires explicit datasource, frontend origin, and product-image
+storage settings. Notification delivery is enabled by
+default in this profile and startup fails when its SMTP host or sender is
+missing. Use HTTPS for the frontend and API, a managed PostgreSQL service with
+TLS and tested backups, a secret manager for credentials, and durable image
+storage. Restrict CORS to the exact HTTPS frontend origin.
+
+The local mock payment provider is deliberately excluded whenever `prod` or
+`razorpay` is active. Both profiles require Razorpay credentials and a webhook
+secret; none are committed to the repository. This integration has not yet been
+verified against the user's Razorpay account. Captured payments whose stock
+reservation has expired are marked `REFUND_REQUIRED` / `PAYMENT_REVIEW`; an
+operator must reconcile and refund those in the Razorpay Dashboard. Automated
+refunds and in-app refund resolution are not implemented, so this revision is
+not ready for live customer payments. Do not use live keys until sandbox flows,
+webhook delivery, production activation, and operational refund handling have
+been verified.
+
+Before a release, verify Razorpay success, failure, timeout, duplicate webhook,
+and stock-expiry paths in Test Mode; provision administrator accounts through a
+controlled operational process; verify production datasource, SMTP, and webhook
+settings; validate migration and backup restore procedures in staging; and run
+the uncached Maven verification, frontend checks, dependency audit, and Compose
+validation. The repository does not currently include a production deployment
+manifest or container image for the API.
 

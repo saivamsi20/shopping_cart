@@ -133,6 +133,10 @@ public class CheckoutService {
       }
       subtotal = subtotal.add(product.price().multiply(BigDecimal.valueOf(item.getQuantity())));
     }
+    if (!paymentProvider.supportsCurrency(currency)) {
+      throw new CheckoutConflictException(
+          "The configured payment provider only accepts INR orders. Update the product prices and currency before checkout.");
+    }
     if (subtotal.precision() > 12) {
       throw new InvalidCheckoutRequestException("The checkout total exceeds the supported limit.");
     }
@@ -202,39 +206,102 @@ public class CheckoutService {
                 paymentProvider.providerCode(),
                 paymentIdempotencyKey,
                 totalAmount,
-                currency));
-    PaymentOutcome outcome =
-        paymentProvider.process(
-            new PaymentCommand(order.getId(), paymentIdempotencyKey, totalAmount, currency));
+                currency,
+                reservation.expiresAt()));
+    return toResponse(order, payment, orderItems);
+  }
+
+  @Transactional(readOnly = true)
+  public PaymentCommand paymentCommand(UUID userId, UUID orderId) {
+    OrderEntity order =
+        orderRepository
+            .findByIdAndUser_Id(orderId, userId)
+            .orElseThrow(OrderNotFoundException::new);
+    PaymentRecordEntity payment =
+        paymentRecordRepository
+            .findByOrder_Id(orderId)
+            .orElseThrow(() -> new IllegalStateException("Order payment record is missing."));
+    if (order.getStatus() != OrderStatus.PENDING_PAYMENT
+        || payment.getStatus() != PaymentStatus.PENDING) {
+      throw new CheckoutConflictException("This order is no longer awaiting payment.");
+    }
+    if (payment.getCheckoutUrl() != null) {
+      return null;
+    }
+    return new PaymentCommand(
+        orderId,
+        payment.getIdempotencyKey(),
+        payment.getAmount(),
+        payment.getCurrency(),
+        payment.getExpiresAt());
+  }
+
+  @Transactional
+  public CheckoutResponse recordPaymentOutcome(UUID orderId, PaymentOutcome outcome) {
     if (outcome == null) {
       throw new IllegalStateException("The payment provider returned no outcome.");
     }
+    OrderEntity order = orderRepository.lockById(orderId).orElseThrow(OrderNotFoundException::new);
+    PaymentRecordEntity payment =
+        paymentRecordRepository
+            .findByOrder_Id(orderId)
+            .orElseThrow(() -> new IllegalStateException("Order payment record is missing."));
+    List<OrderItemEntity> items = orderItemRepository.findAllByOrder_IdOrderByCreatedAtAsc(orderId);
+    if (payment.getStatus() != PaymentStatus.PENDING) {
+      return toResponse(order, payment, items);
+    }
+    if (outcome.checkoutUrl() != null) {
+      payment.attachCheckout(
+          outcome.providerReference(), outcome.checkoutUrl(), outcome.checkoutExpiresAt());
+      return toResponse(order, payment, items);
+    }
 
     if (outcome.approved()) {
-      if (!reservationService.consume(reservation.reservationId())) {
-        throw new CheckoutConflictException("The stock reservation expired during checkout.");
+      boolean reservedStockConsumed;
+      try {
+        reservedStockConsumed = reservationService.consume(order.getInventoryReservationId());
+      } catch (com.example.shoppingcart.inventory.InventoryConflictException
+          | com.example.shoppingcart.inventory.InventoryReservationNotFoundException
+              expiredReservation) {
+        reservedStockConsumed = false;
       }
-      payment.markCaptured(outcome.providerReference());
+      if (!reservedStockConsumed) {
+        OrderStatus previousStatus = order.getStatus();
+        payment.markRefundRequired(outcome.providerReference(), outcome.providerPaymentId());
+        order.markPaymentReviewRequired();
+        lifecycleRecorder.recordStatusChange(
+            order,
+            previousStatus,
+            OrderStatus.PAYMENT_REVIEW,
+            null,
+            OrderStatusChangeSource.PAYMENT_PROVIDER);
+        return toResponse(order, payment, items);
+      }
+      payment.markCaptured(outcome.providerReference(), outcome.providerPaymentId());
       order.markConfirmed();
+      CartEntity cart =
+          cartRepository
+              .findById(order.getCartId())
+              .orElseThrow(() -> new IllegalStateException("The checkout cart is missing."));
       cart.markConverted();
       lifecycleRecorder.recordStatusChange(
           order,
           OrderStatus.PENDING_PAYMENT,
           OrderStatus.CONFIRMED,
-          userId,
-          OrderStatusChangeSource.CUSTOMER);
+          null,
+          OrderStatusChangeSource.PAYMENT_PROVIDER);
     } else {
-      reservationService.release(reservation.reservationId());
+      reservationService.release(order.getInventoryReservationId());
       payment.markFailed(outcome.providerReference());
       order.markPaymentFailed();
       lifecycleRecorder.recordStatusChange(
           order,
           OrderStatus.PENDING_PAYMENT,
           OrderStatus.PAYMENT_FAILED,
-          userId,
-          OrderStatusChangeSource.CUSTOMER);
+          null,
+          OrderStatusChangeSource.PAYMENT_PROVIDER);
     }
-    return toResponse(order, payment, orderItems);
+    return toResponse(order, payment, items);
   }
 
   private CheckoutResponse existingResponse(OrderEntity order) {
@@ -267,7 +334,8 @@ public class CheckoutService {
                     item.getUnitPrice(),
                     item.getLineTotal()))
             .toList(),
-        order.getCreatedAt());
+        order.getCreatedAt(),
+        payment.getCheckoutUrl());
   }
 
   private String validateIdempotencyKey(String value) {

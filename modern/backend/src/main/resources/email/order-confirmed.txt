@@ -1,0 +1,9 @@
+Hello {{customerName}},
+
+Your order {{orderId}} has been confirmed.
+
+{{items}}
+
+Order total: {{total}}
+
+We will send another update when your order ships.

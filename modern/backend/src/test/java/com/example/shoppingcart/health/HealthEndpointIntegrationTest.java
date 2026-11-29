@@ -25,14 +25,6 @@ class HealthEndpointIntegrationTest {
     assertTrue(response.body().contains("\"status\":\"UP\""));
   }
 
-  @Test
-  void openApiDocumentIsServed() throws Exception {
-    HttpResponse<String> response = get("/v3/api-docs");
-
-    assertEquals(200, response.statusCode());
-    assertTrue(response.body().contains("Shopping Cart API"));
-  }
-
   private HttpResponse<String> get(String path) throws Exception {
     HttpRequest request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build();

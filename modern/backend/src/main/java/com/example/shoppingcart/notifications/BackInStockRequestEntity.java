@@ -36,6 +36,24 @@ public class BackInStockRequestEntity extends AuditedEntity {
 
   protected BackInStockRequestEntity() {}
 
+  public BackInStockRequestEntity(ProductEntity product, UserEntity user, String email) {
+    this.product = product;
+    this.user = user;
+    this.email = email;
+    this.status = BackInStockStatus.ACTIVE;
+  }
+
+  public void markNotified(Instant at) {
+    if (status == BackInStockStatus.ACTIVE) {
+      status = BackInStockStatus.NOTIFIED;
+      notifiedAt = at;
+    }
+  }
+
+  public void cancel() {
+    status = BackInStockStatus.CANCELLED;
+  }
+
   public ProductEntity getProduct() {
     return product;
   }

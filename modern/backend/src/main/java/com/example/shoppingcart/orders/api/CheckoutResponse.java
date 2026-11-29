@@ -16,4 +16,5 @@ public record CheckoutResponse(
     BigDecimal totalAmount,
     String currency,
     List<CheckoutItemResponse> items,
-    Instant createdAt) {}
+    Instant createdAt,
+    String checkoutUrl) {}

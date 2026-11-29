@@ -1,0 +1,5 @@
+Hello {{customerName}},
+
+Welcome. Your account is ready to use.
+
+You can sign in to browse products and manage your shopping cart.

@@ -48,7 +48,7 @@ jobs:
           cache: maven
       - name: Build and test backend
         working-directory: modern/backend
-        run: sh ./mvnw --batch-mode --no-transfer-progress clean verify
+        run: sh ./mvnw --batch-mode --no-transfer-progress -Dmaven.build.cache.enabled=false clean verify
 
   frontend:
     name: Frontend lint and build
@@ -64,6 +64,9 @@ jobs:
       - name: Check frontend
         working-directory: modern/frontend
         run: npm run check
+      - name: Audit frontend dependencies
+        working-directory: modern/frontend
+        run: npm audit --audit-level=high
 
   compose-config:
     name: Validate local PostgreSQL configuration

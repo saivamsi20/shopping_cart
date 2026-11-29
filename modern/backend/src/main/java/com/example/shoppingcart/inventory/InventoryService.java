@@ -7,15 +7,19 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class InventoryService {
   private final InventoryRepository inventoryRepository;
+  private final ApplicationEventPublisher eventPublisher;
 
-  public InventoryService(InventoryRepository inventoryRepository) {
+  public InventoryService(
+      InventoryRepository inventoryRepository, ApplicationEventPublisher eventPublisher) {
     this.inventoryRepository = inventoryRepository;
+    this.eventPublisher = eventPublisher;
   }
 
   @Transactional
@@ -52,7 +56,9 @@ public class InventoryService {
       throw new InvalidInventoryRequestException("On-hand quantity must be zero or greater.");
     }
     InventoryEntity inventory = lockInventory(productId);
+    int availableBefore = inventory.getAvailableQuantity();
     inventory.setQuantityOnHand(quantityOnHand);
+    publishIfStockBecameAvailable(productId, availableBefore, inventory.getAvailableQuantity());
     inventoryRepository.flush();
     return InventorySnapshot.from(inventory);
   }
@@ -80,5 +86,11 @@ public class InventoryService {
     return inventoryRepository.lockAllByProductIds(List.of(productId)).stream()
         .findFirst()
         .orElseThrow(InventoryNotFoundException::new);
+  }
+
+  private void publishIfStockBecameAvailable(UUID productId, int before, int after) {
+    if (before == 0 && after > 0) {
+      eventPublisher.publishEvent(new InventoryStockAvailableEvent(productId));
+    }
   }
 }

@@ -6,6 +6,7 @@ import com.example.shoppingcart.identity.api.UpdateProfileRequest;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -19,14 +20,17 @@ public class UserAccountService {
   private final UserRepository userRepository;
   private final RoleRepository roleRepository;
   private final PasswordEncoder passwordEncoder;
+  private final ApplicationEventPublisher eventPublisher;
 
   public UserAccountService(
       UserRepository userRepository,
       RoleRepository roleRepository,
-      PasswordEncoder passwordEncoder) {
+      PasswordEncoder passwordEncoder,
+      ApplicationEventPublisher eventPublisher) {
     this.userRepository = userRepository;
     this.roleRepository = roleRepository;
     this.passwordEncoder = passwordEncoder;
+    this.eventPublisher = eventPublisher;
   }
 
   @Transactional
@@ -48,7 +52,9 @@ public class UserAccountService {
             request.fullName().trim(),
             customerRole);
 
-    return AccountResponse.from(saveWithEmailConflictHandling(user));
+    UserEntity saved = saveWithEmailConflictHandling(user);
+    eventPublisher.publishEvent(new AccountRegisteredEvent(saved.getId()));
+    return AccountResponse.from(saved);
   }
 
   @Transactional(readOnly = true)

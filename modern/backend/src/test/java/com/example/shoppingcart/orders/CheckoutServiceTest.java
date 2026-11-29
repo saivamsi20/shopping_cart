@@ -2,6 +2,7 @@ package com.example.shoppingcart.orders;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -21,7 +22,6 @@ import com.example.shoppingcart.inventory.InventoryReservationReceipt;
 import com.example.shoppingcart.inventory.InventoryReservationService;
 import com.example.shoppingcart.orders.api.CheckoutRequest;
 import com.example.shoppingcart.orders.api.ShippingAddress;
-import com.example.shoppingcart.orders.payment.PaymentCommand;
 import com.example.shoppingcart.orders.payment.PaymentOutcome;
 import com.example.shoppingcart.orders.payment.PaymentProvider;
 import java.math.BigDecimal;
@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -39,7 +40,10 @@ class CheckoutServiceTest {
   void approvedPaymentConsumesReservationAndConvertsCart() {
     Fixture fixture = new Fixture(true);
 
-    var response = fixture.service.checkout(fixture.userId, "test-key-001", fixture.request);
+    var pending = fixture.service.checkout(fixture.userId, "test-key-001", fixture.request);
+    var response =
+        fixture.service.recordPaymentOutcome(
+            pending.orderId(), new PaymentOutcome(true, "test-payment-reference"));
 
     assertEquals(OrderStatus.CONFIRMED, response.orderStatus());
     assertEquals(PaymentStatus.CAPTURED, response.paymentStatus());
@@ -53,7 +57,10 @@ class CheckoutServiceTest {
   void declinedPaymentReleasesReservationAndKeepsCartActive() {
     Fixture fixture = new Fixture(false);
 
-    var response = fixture.service.checkout(fixture.userId, "test-key-002", fixture.request);
+    var pending = fixture.service.checkout(fixture.userId, "test-key-002", fixture.request);
+    var response =
+        fixture.service.recordPaymentOutcome(
+            pending.orderId(), new PaymentOutcome(false, "test-payment-reference"));
 
     assertEquals(OrderStatus.PAYMENT_FAILED, response.orderStatus());
     assertEquals(PaymentStatus.FAILED, response.paymentStatus());
@@ -68,6 +75,8 @@ class CheckoutServiceTest {
     private final UUID cartId = UUID.randomUUID();
     private final UUID orderId = UUID.randomUUID();
     private final UUID reservationId = UUID.randomUUID();
+    private final AtomicReference<OrderEntity> savedOrder = new AtomicReference<>();
+    private final AtomicReference<PaymentRecordEntity> savedPayment = new AtomicReference<>();
     private final UserEntity user = mock(UserEntity.class);
     private final CartEntity cart = new CartEntity(user);
     private final InventoryReservationService reservations =
@@ -117,13 +126,22 @@ class CheckoutServiceTest {
             OrderEntity order = invocation.getArgument(0);
             ReflectionTestUtils.setField(order, "id", orderId);
             ReflectionTestUtils.setField(order, "createdAt", Instant.now());
+            savedOrder.set(order);
             return order;
           });
       when(payments.saveAndFlush(any(PaymentRecordEntity.class)))
-          .thenAnswer(invocation -> invocation.getArgument(0));
+          .thenAnswer(invocation -> {
+            PaymentRecordEntity payment = invocation.getArgument(0);
+            savedPayment.set(payment);
+            return payment;
+          });
+      when(orders.lockById(orderId)).thenAnswer(invocation -> Optional.of(savedOrder.get()));
+      when(payments.findByOrder_Id(orderId))
+          .thenAnswer(invocation -> Optional.of(savedPayment.get()));
+      when(orderItems.findAllByOrder_IdOrderByCreatedAtAsc(orderId)).thenReturn(List.of());
+      when(carts.findById(cartId)).thenReturn(Optional.of(cart));
       when(provider.providerCode()).thenReturn("TEST_MOCK");
-      when(provider.process(any(PaymentCommand.class)))
-          .thenReturn(new PaymentOutcome(approved, "test-payment-reference"));
+      when(provider.supportsCurrency(anyString())).thenReturn(true);
 
       service =
           new CheckoutService(
