@@ -1,12 +1,12 @@
 version: 2
 updates:
   - package-ecosystem: maven
-    directory: /modern/backend
+    directory: /backend
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
   - package-ecosystem: npm
-    directory: /modern/frontend
+    directory: /frontend
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

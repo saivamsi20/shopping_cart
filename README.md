@@ -32,9 +32,9 @@ before launching the backend:
 ```powershell
 $env:SPRING_DATASOURCE_URL = "jdbc:postgresql://localhost:5432/shopping_cart"
 $env:SPRING_DATASOURCE_USERNAME = "shopping_cart_dev"
-$env:SPRING_DATASOURCE_PASSWORD = "<the password from modern/infra/.env>"
+$env:SPRING_DATASOURCE_PASSWORD = "<the password from infra/.env>"
 $env:SPRING_PROFILES_ACTIVE = "dev"
-.\modern\backend\mvnw.cmd -f modern/backend/pom.xml spring-boot:run
+.\backend\mvnw.cmd -f backend/pom.xml spring-boot:run
 ```
 
 The standard application configuration reads `SPRING_DATASOURCE_URL`,
@@ -258,28 +258,28 @@ From the repository root, prepare a local PostgreSQL password and start the
 database:
 
 ```powershell
-Copy-Item modern/infra/.env.example modern/infra/.env
-# Edit modern/infra/.env and replace the placeholder password.
-docker compose --env-file modern/infra/.env -f modern/infra/compose.yaml up -d
+Copy-Item infra/.env.example infra/.env
+# Edit infra/.env and replace the placeholder password.
+docker compose --env-file infra/.env -f infra/compose.yaml up -d
 ```
 
 Start the backend in another terminal from the repository root:
 
 ```powershell
-$dbSettings = Get-Content .\modern\infra\.env -Raw | ConvertFrom-StringData
+$dbSettings = Get-Content .\infra\.env -Raw | ConvertFrom-StringData
 $env:SPRING_DATASOURCE_URL = "jdbc:postgresql://localhost:$($dbSettings.POSTGRES_PORT)/$($dbSettings.POSTGRES_DB)"
 $env:SPRING_DATASOURCE_USERNAME = $dbSettings.POSTGRES_USER
 $env:SPRING_DATASOURCE_PASSWORD = $dbSettings.POSTGRES_PASSWORD
 $env:SPRING_PROFILES_ACTIVE = "dev"
-.\modern\backend\mvnw.cmd -f modern/backend/pom.xml spring-boot:run
+.\backend\mvnw.cmd -f backend/pom.xml spring-boot:run
 ```
 
-On Unix-like systems, run `sh ./modern/backend/mvnw -f modern/backend/pom.xml spring-boot:run`.
+On Unix-like systems, run `sh ./backend/mvnw -f backend/pom.xml spring-boot:run`.
 
 Start the frontend in another terminal:
 
 ```powershell
-cd modern/frontend
+cd frontend
 npm install
 npm run dev
 ```
@@ -290,8 +290,8 @@ is <http://localhost:8080/api/health>.
 ## Checks
 
 ```powershell
-.\modern\backend\mvnw.cmd -f modern/backend/pom.xml --batch-mode --no-transfer-progress '-Dmaven.build.cache.enabled=false' clean verify
-cd modern/frontend
+.\backend\mvnw.cmd -f backend/pom.xml --batch-mode --no-transfer-progress '-Dmaven.build.cache.enabled=false' clean verify
+cd frontend
 npm install
 npm run check
 npm audit --audit-level=high
@@ -307,7 +307,7 @@ browser end-to-end test runner, so customer/admin journeys need manual browser
 verification.
 
 For a Maven dependency vulnerability scan, set `NVD_API_KEY` in the local
-environment or secret store, then run this from `modern/backend`:
+environment or secret store, then run this from `backend`:
 
 ```powershell
 .\mvnw.cmd --batch-mode --no-transfer-progress '-DnvdApiKeyEnvironmentVariable=NVD_API_KEY' '-DdataDirectory=target/dependency-check-data' '-DfailBuildOnCVSS=7.0' org.owasp:dependency-check-maven:13.0.0:check
@@ -316,8 +316,8 @@ environment or secret store, then run this from `modern/backend`:
 The first scan downloads and indexes vulnerability data and may take several
 minutes. Do not put the NVD key in the repository or command history.
 
-The Maven wrapper is also available as `modern/backend/mvnw.cmd` on Windows and
-`modern/backend/mvnw` on Unix-like systems. From `modern/backend`, use
+The Maven wrapper is also available as `backend/mvnw.cmd` on Windows and
+`backend/mvnw` on Unix-like systems. From `backend`, use
 `mvnw.cmd clean verify` or `sh ./mvnw clean verify`.
 
 Backend tests connect to PostgreSQL, so keep the local Compose database running
@@ -359,7 +359,7 @@ those screens can be used.
 
 The frontend sends the session cookie and obtains the current CSRF token for
 state-changing requests. Keep the backend and PostgreSQL running as described
-under Local development, then start the Vite frontend from `modern/frontend`.
+under Local development, then start the Vite frontend from `frontend`.
 
 ## Release readiness and production deployment
 

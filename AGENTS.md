@@ -1,4 +1,4 @@
-# Modern application development instructions
+# Shopping cart application development instructions
 
 - Keep this application as one deployable modular monolith. Organize backend
   features by business module as they are introduced; do not add inter-module
@@ -19,8 +19,8 @@
   Keep local Compose settings in the ignored `infra/.env`; `.env.example` values
   must remain placeholders. Set backend datasource values through local
   environment variables.
-- Keep the legacy implementation outside `modern/` intact as a reference.
+- Keep the legacy implementation intact as a reference.
 - Add focused tests for each behavior introduced and run the relevant Maven or
   npm checks before completing a phase.
-- Update `modern/README.md` only for features that are implemented and usable.
+- Update `README.md` only for features that are implemented and usable.
 
